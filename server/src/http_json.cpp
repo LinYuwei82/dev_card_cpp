@@ -80,11 +80,18 @@ Device device_from_json(const json& body) {
 }
 
 json parse_body(const std::string& body) {
+  json value;
   try {
-    return json::parse(body.empty() ? "{}" : body);
+    value = json::parse(body.empty() ? "{}" : body);
   } catch (const json::exception&) {
     throw AppError("bad_json", "请求体不是合法 JSON");
   }
+  // 所有 JSON 接口都按对象取字段；数组/字符串/数字直接拒绝，
+  // 否则会在 body.value(...) 里抛类型错误，最终变成 500。
+  if (!value.is_object()) {
+    throw AppError("bad_json", "请求体必须是 JSON 对象");
+  }
+  return value;
 }
 
 int int_param(const httplib::Request& request, const char* name, int fallback) {
