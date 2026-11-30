@@ -625,6 +625,14 @@ void run_update_evaluate_case() {
     const UpdateDecision d = evaluate_update(make_manifest("9.9.9", 20, 0), base_local);
     CHECK(d.verdict == UpdateDecision::Verdict::RolloutBlocked);
   }
+  // install_id 为空（存储不可用等）时无法稳定分桶：跳过灰度，不把这类机器
+  // 按一个固定桶永久挡住或放行。
+  {
+    LocalUpdateState local = base_local;
+    local.install_id.clear();
+    CHECK(evaluate_update(make_manifest("9.9.9", 20, 0), local).verdict ==
+          UpdateDecision::Verdict::Available);
+  }
   // 灰度 100%：正常放行，产物按平台选中。
   {
     const UpdateDecision d = evaluate_update(make_manifest("9.9.9", 20, 100), base_local);

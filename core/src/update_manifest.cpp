@@ -502,7 +502,10 @@ UpdateDecision evaluate_update(const SignedManifest& manifest,
   // raw mandatory 标志豁免灰度与跳过（对齐 updater_win L647 的旧判据）：
   // 强制发布不能被「灰度未命中」或「用户跳过」挡住。
   if (!p.mandatory) {
-    if (!rollout_allows(static_cast<int>(p.rollout_percent),
+    // install_id 为空（存储不可用等）时无法稳定分桶，跳过灰度闸门：
+    // 否则所有空 ID 机器会落进同一个固定桶，要么永远收不到、要么全部同时收到。
+    if (!local.install_id.empty() &&
+        !rollout_allows(static_cast<int>(p.rollout_percent),
                         rollout_bucket(local.install_id, p.build))) {
       d.verdict = UpdateDecision::Verdict::RolloutBlocked;
       d.reason = "rollout";
