@@ -4,6 +4,8 @@
 #include <cctype>
 #include <string>
 
+#include "config.h"
+
 namespace devcard::detail {
 namespace {
 
@@ -35,7 +37,14 @@ bool host_allowed(const ServerState& state, std::string host) {
   }
   if (name == "127.0.0.1" || name == "localhost" || name == "::1") return true;
   if (!state.network) return false;
-  if (!state.bound_host.empty() && name == lowercase(state.bound_host)) return true;
+  if (!state.bound_host.empty()) {
+    if (name == lowercase(state.bound_host)) return true;
+    // 监听 0.0.0.0 时，浏览器实际用本机私网 IP 访问，Host 头也是该 IP。
+    // 只放行私网 IPv4 字面量；DNS 名仍必须显式写进 allowed_hosts。
+    if (is_wildcard_listen(state.bound_host) && is_private_ipv4(name)) {
+      return true;
+    }
+  }
   if (!state.machine_name.empty() && name == lowercase(state.machine_name)) {
     return true;
   }
