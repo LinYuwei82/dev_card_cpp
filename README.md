@@ -5,7 +5,7 @@
 > **当前状态**
 > 仓库只保留新架构线（C++20 + SQLite + 系统 WebView），旧 Qt 线已从仓库历史删除（不是仅工作区删除），旧 commit hash 与 `v1.1.3` tag 一律不可引用。**当前版本 `1.4.6`**（唯一来源：仓库根 `VERSION.txt`），发布号为 annotated tag `v<semver>+<seq>`（`seq` 从 1 起连续递增，最新已发布 `v1.4.6+20`），**构建号 = tag 序号 `seq`**（从 1 起，无固定基数）。
 >
-> 功能线：M0–M4.2 已落地（M4 的 G2 实物叠图与实物出纸仍待验；打印对话框互斥/连续打印已随 v1.3.6 修复并复测）；M5 版本检查、「有新版本」提示与 macOS 一条命令出 DMG 已落地；M6 检查 + 告知已交付；自更新三端可用——Windows 走「下载 + 校验 + 替换 + 重启」，macOS 走 Sparkle 2.10.1（检查 → 下载 → EdDSA 验签 → 替换 → 重启），均已端到端实测。Windows 安装包 `/VERYSILENT` 安装 + 卸载实测通过；向导页逐页、SmartScreen、无 Runtime 时的向导页显示/未勾选分支与实物打印仍待补（WebView2 Runtime 缺失下的真实下载安装已于 2026-11-22 实机验证，见 §2.2/§5）。
+> 功能线：M0–M4.2 已落地（M4 的 G2 实物叠图与实物出纸仍待验；打印对话框互斥/连续打印已随 v1.3.6 修复并复测）；M5 版本检查、「有新版本」提示与 macOS 一条命令出 DMG 已落地；M6 检查 + 告知已交付；自更新双端可用——Windows 走「下载 + 校验 + 替换 + 重启」，macOS 走 Sparkle 2.10.1（检查 → 下载 → EdDSA 验签 → 替换 → 重启），均已端到端实测。Windows 安装包 `/VERYSILENT` 安装 + 卸载实测通过；向导页逐页、SmartScreen、无 Runtime 时的向导页显示/未勾选分支与实物打印仍待补（WebView2 Runtime 缺失下的真实下载安装已于 2026-11-22 实机验证，见 §2.2/§5）。
 >
 > 旧版数据不再支持导入：迁移路径、旧库导入器与 `--import-legacy` 已整体删除（详见 [改造技术方案 §0.1](docs/改造技术方案.md)）。
 
@@ -21,7 +21,7 @@
 
 功能范围（现状）：
 
-- 设备台账增、删、改、清空、合并重复
+- 设备台账增、删、改、合并重复（整表清空目前只有 DAO 接口，未接 UI/API，待办）
 - 按名称、位置两个下拉框组合筛选；按设备名称/位置/控制范围/维护电话模糊查询
 - Excel（`.xlsx`）导入导出
 - 按当前筛选或查询结果生成设备管理卡 PDF（A4，3×4 版式）
@@ -58,15 +58,15 @@ Ninja 是单配置生成器，**产物没有 `Release/` 子目录**：
 其他运行相关：
 
 - **单机版（桌面壳）**：macOS 构建后 `open build/release/shell/DevCard.app`；Windows 双击 `build/windows/shell/win/DevCard.exe`。壳内嵌启动本地 HTTP 服务并加载页面。
-- **网络版（浏览器）**：运行 `build/release/server/devcard-server --port 18081`（Windows 为 `build/windows/server/devcard-server.exe`），浏览器访问 `http://127.0.0.1:18081/`。`--server` 支持监听地址与来源 IP、HttpOnly 会话、多实例防护、登录限流、每用户数据目录；部署与防火墙见 [docs/部署文档.md](docs/部署文档.md)。
+- **网络版（浏览器）**：运行 `build/release/server/devcard-server --server --port 18081`（Windows 为 `build/windows/server/devcard-server.exe`），浏览器访问 `http://127.0.0.1:18081/`。`--server` 支持监听地址与来源 IP、HttpOnly 会话、多实例防护、登录限流、每用户数据目录；不加 `--server` 时仍是本地模式（默认只监听回环）。部署与防火墙见 [docs/部署文档.md](docs/部署文档.md)。
 - **数据目录**：macOS `~/Library/Application Support/Anye/DevCard/`（见 `server/src/platform_paths.cpp`）；Windows 安装版 `%LOCALAPPDATA%\DevCard\data`、便携版 exe 旁 `data\`（显式覆盖优先，形态默认排最后，候选都不可写时报 `data_dir_unwritable`，不回退临时目录）。库文件 `devicedb.db`，自定义图标在 `assets/` 下（不进程序包、不进仓库）。旧版库（只有 `tb_device`/`tb_user`、无 `schema_migration`）启动直接报 `legacy_db`，不会在原库上建表。
 - **版本**：只改根目录 `VERSION.txt`；server 版本串、Windows 版本资源、macOS bundle 版本自动跟随。改版本后必须重新 configure（PE 与 bundle 版本在 configure 阶段注入）。
 - **验证打印**：界面「卡片打印」→「导出 PDF」/「直接打印」；自动化导出可用环境变量 `DEVCARD_PRINT_SELFTEST_PDF=<输出路径>` 启动壳程序，导出后自动退出。
 - **版本检查**：桌面壳内完成（v1.4.0 起）。`core` 的 `UpdateEngine` 拉取远端 `manifest.json`（Schema v2，两平台同一份、Ed25519 签名）并验签，只取 `platforms.<本平台>` 段，按 version/build、灰度、跳过窗口与强制期限判定；Windows 由 `shell/win/updater_win.cpp` 弹 TaskDialog 并静默安装，macOS 由 `shell/mac/updater.mm` 提示后交给 Sparkle 2.10.1 安装。服务端与网页不参与更新链路，也不读取数据目录的清单副本。
-- **构建号**：`cmake -DDEVCARD_BUILD=<seq>` 经 `cmake/devcard_version.cmake` 的 `devcard_add_build_stamp()` 注入所有生产 target 的编译期宏 `DEVCARD_BUILD`（整数）与 `DEVCARD_BUILD_STR`（字符串）；客户端 `compiled_build_number()` 读取，同版本重发时清单 `build > 本机构建号` 才提示更新。未注入时返回 0，回退到只比 version。`seq` 来自发布 tag（见 §2.3）。
+- **构建号**：`cmake -DDEVCARD_BUILD=<seq>` 经 `cmake/devcard_version.cmake` 的 `devcard_add_build_stamp()` 注入所有生产 target 的编译期宏 `DEVCARD_BUILD`（整数）与 `DEVCARD_BUILD_STR`（字符串）；客户端 `compiled_build_number()` 读取，同版本重发时清单 `build > 本机构建号` 才提示更新。未注入时返回 0，回退到只比 version。`seq` 来自发布 tag（见 §2.3）。本地 `package_macos.sh` / `package_windows.ps1` / `publish_*` 在未显式传构建号时会回落到 `tools/release/gen_build.py` 的大数构建号；该兜底只用于本地测试，**不能用于正式发布**，正式发布必须显式传 tag 的 `seq`。
 - **账号与密码**：首次启动生成 `root` 与 `安业物业` 两个随机密码账号，写入数据目录 `初始账号密码.txt`（0600），全部改密后自动删除；首次登录与管理员重置不要求旧密码（按 `must_change_password` 判定），自助改密仍验旧密码。
 - **接口契约测试**：`tests/test_api_contract.cpp` 随 `ctest` 运行——进程内起真实服务，锁死认证闸门顺序、乐观锁 409 响应形状，并把前端 `app.js` 与 `js/*.js` 里的全部 `/api/` 字面量与服务端路由契约表比对。
-- **会话持久化**：登录会话落盘 `data_dir/sessions.json`（TTL 12 小时），进程重启后旧 cookie 仍有效；滑动 TTL 只改内存，`last_seen` 落盘值有滞后。
+- **会话持久化**：登录会话落盘 `data_dir/sessions.json`（TTL 12 小时），进程重启后旧 cookie 仍有效；滑动续期只更新内存，`last_seen` 仅在创建/注销/踢会话等操作时落盘，进程重启后按上次落盘时间计算，活跃超过 12 小时的会话可能被登出（待修复）。
 - **公司名**：录入上限 16 个字符，卡面仍按 13 字宽截断；界面实时预览「将打印为：……」。13 字与 16 字两张样张已实测等价：132,718 B / 2 页 / 12 + 5 / 跨页 0。
 - 新增依赖全部内嵌（cpp-httplib、miniz、sqlite amalgamation），不需要 Qt。
 
@@ -128,7 +128,7 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\test_webview2_clean_v
 ### 2.3 发布号、门禁与 CI
 
 - **版本号**：只改 `VERSION.txt`（`x.y.z`）。
-- **发布号**：annotated tag `v<semver>+<seq>`，例如 `v1.4.6+20`；`semver` 必须等于 `VERSION.txt`，`seq` 从 1 起、只增不减，**构建号 `build = seq`**（无固定基数，旧的时间戳/大数构建号方案已废弃）。
+- **发布号**：annotated tag `v<semver>+<seq>`，例如 `v1.4.6+20`；`semver` 必须等于 `VERSION.txt`，`seq` 从 1 起、只增不减，**正式发布构建号 `build = seq`**（无固定基数）。旧的时间戳/大数构建号方案已从发布链路废弃；本地脚本未传构建号时仍会回落到 `gen_build.py` 兜底，产出的构建号不得用于正式发布。
 - **分配并推送 tag**：`python3 tools/release/release_tag.py create --push`（默认取「已有最大序号 + 1」，也可 `--seq` 显式指定；tag 不可删除重打）。
 - **CI 解析**：`release-windows.yml` 在 tag 触发时执行 `release_tag.py parse --ensure-latest`，把 `BUILD` 写入 `DEVCARD_BUILD`；`workflow_dispatch` 手动触发**必须填 `build`**。
 - **发版前门禁**：`tools/release/check_version_bump.py --build <seq> --manifest-url https://dl.xiaotu.online/devcard/updates/stable/manifest.json`——版本不得回退，同版本重发时 build 必须严格大于线上所有平台的最大 build。
@@ -151,12 +151,16 @@ dev_card_cpp/
 ├── core/                     # 业务 / DAO / 迁移 / xlsx / 设置 / 图片元数据
 ├── server/                   # HTTP 路由与入口 devcard-server
 ├── shell/                    # macOS 壳（WKWebView + 打印桥）/ Windows 壳（WebView2）
+├── modules/win_encoding/     # UTF-8 边界模块（Win32 宽窄字符/POSIX 适配）
 ├── web/                      # 原生 JS/CSS 前端（构建期内嵌进二进制；ES Module 按域拆在 web/js/）；web/fonts/ 放子集 TTF
 ├── cmake/                    # embed_web / font_manifest / devcard_version / version.rc.in
 ├── tools/
 │   ├── fonts/                # make_subset.sh（变量字体定字重 + pyftsubset）
 │   ├── mac/                  # build.sh / test.sh（macOS 构建与测试入口）
-│   ├── package/              # package_macos.sh（DMG）、make_icons.sh（三端图标）、package_windows.ps1（绿色包）
+│   ├── package/              # package_macos.sh（DMG）、make_icons.sh（图标）、package_windows.ps1（绿色包）
+│   ├── perf/                 # bench_core.cpp / load_http.cpp（手动性能基准，不进 ctest）
+│   ├── verify/               # check_bom / bootstrap / migrations / path_helpers / update_layering / version
+│   ├── selftest/             # CSP 探针等手动验收脚本
 │   └── release/              # publish_* / release_tag.py / manifest_v2.py / guard.py / check_version_bump.py
 │                             #   / generate_appcast.py / upload_oss.py / test_*.py / update_compare_vectors.json
 ├── packaging/windows/        # DevCard.iss（Inno Setup 安装包）、test_webview2_clean_vm.ps1（干净机安装验证）
@@ -188,6 +192,12 @@ dev_card_cpp/
 
 以下均为**现状**，不是目标形态：
 
+- **文档/实现差异（待修复，修复前按此规避）**：
+  - 本地模式设计上只监听回环，但当前 `--listen <私网 IP>` 仍会生效并把服务暴露到局域网；修复前本地模式不要传 `--listen`。
+  - 网络版 `--listen 0.0.0.0` / `::` 时，Host 白名单只含机器名与 `allowed_hosts`，客户端直接按 IP 访问会返回 421；需用机器名或把 IP 加入 `allowed_hosts`。
+  - Excel 导入当前不校验“维护电话”必填，手工录入仍必填；导入可产生电话为空的记录。
+  - “打印选中”会与当前筛选取交集；切换筛选后，先前筛选下勾选、但不在当前筛选内的设备不会进入打印，并会从勾选集合移除。
+  - 会话滑动 TTL 不实时落盘，长时间运行后重启可能要求重新登录（见 §2“会话持久化”）。
 - macOS（Apple Silicon，macOS 15+）与 Windows 可运行；macOS 版自 2026-11-17 起用 Developer ID Application 签名并经 Apple 公证 + staple，首次打开无需手动放行。
 - macOS 图标 `shell/mac/DevCard.icns`、Windows `shell/win/DevCard.ico`、web favicon / Apple Touch / PWA / 分享预览图**全部由 `tools/package/make_icons.sh` 从同一份母版统一生成**。
 - Windows 安装器 `packaging/windows/DevCard.iss`（每用户安装、`PrivilegesRequired=lowest`、不注册服务、卸载只删 `{app}` 并提示数据目录）**已编译并实测 `/VERYSILENT` 安装/卸载**；检测到缺少 WebView2 Runtime 时显示可选的「运行环境」安装任务（勾选后下载官方 Evergreen Bootstrapper 并静默安装）。向导页未逐页点、SmartScreen 仍待验；无 Runtime 状态下的真实下载安装已于 2026-11-22 实机验证（Win11 清空 Runtime 静默装回 157.0.4341.60；Win10 19041 干净 VM 34 s 装回并在交互桌面确认窗口与页面渲染，验证脚本 `packaging/windows/test_webview2_clean_vm.ps1`），任务选中/取消/默认与下载失败路径另有模拟验证。
