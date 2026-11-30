@@ -151,9 +151,16 @@ void register_device_routes(ServerState& state) {
                               "避免用过期页面删掉别人刚改过的记录");
                         }
                         std::int64_t version = 0;
+                        std::size_t consumed = 0;
                         try {
-                          version = std::stoll(version_text);
+                          version = std::stoll(version_text, &consumed);
                         } catch (...) {
+                          throw AppError("bad_version",
+                                         "version 必须是整数：" + version_text);
+                        }
+                        // stoll 会接受 "1abc" 这类前缀数字；必须整串都是数字，
+                        // 否则等于用错误的版本号执行删除。
+                        if (consumed != version_text.size()) {
                           throw AppError("bad_version",
                                          "version 必须是整数：" + version_text);
                         }
