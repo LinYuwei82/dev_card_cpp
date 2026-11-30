@@ -66,7 +66,7 @@ Ninja 是单配置生成器，**产物没有 `Release/` 子目录**：
 - **构建号**：`cmake -DDEVCARD_BUILD=<seq>` 经 `cmake/devcard_version.cmake` 的 `devcard_add_build_stamp()` 注入所有生产 target 的编译期宏 `DEVCARD_BUILD`（整数）与 `DEVCARD_BUILD_STR`（字符串）；客户端 `compiled_build_number()` 读取，同版本重发时清单 `build > 本机构建号` 才提示更新。未注入时返回 0，回退到只比 version。`seq` 来自发布 tag（见 §2.3）。本地 `package_macos.sh` / `package_windows.ps1` / `publish_*` 在未显式传构建号时会回落到 `tools/release/gen_build.py` 的大数构建号；该兜底只用于本地测试，**不能用于正式发布**，正式发布必须显式传 tag 的 `seq`。
 - **账号与密码**：首次启动生成 `root` 与 `安业物业` 两个随机密码账号，写入数据目录 `初始账号密码.txt`（0600），全部改密后自动删除；首次登录与管理员重置不要求旧密码（按 `must_change_password` 判定），自助改密仍验旧密码。
 - **接口契约测试**：`tests/test_api_contract.cpp` 随 `ctest` 运行——进程内起真实服务，锁死认证闸门顺序、乐观锁 409 响应形状，并把前端 `app.js` 与 `js/*.js` 里的全部 `/api/` 字面量与服务端路由契约表比对。
-- **会话持久化**：登录会话落盘 `data_dir/sessions.json`（TTL 12 小时），进程重启后旧 cookie 仍有效；滑动续期只更新内存，`last_seen` 仅在创建/注销/踢会话等操作时落盘，进程重启后按上次落盘时间计算，活跃超过 12 小时的会话可能被登出（待修复）。
+- **会话持久化**：登录会话落盘 `data_dir/sessions.json`（TTL 12 小时），进程重启后旧 cookie 仍有效；滑动续期更新内存并按 60 秒节流落盘，正常退出时补写未落盘变更（被强杀时最多丢最近 60 秒的续期时间）。
 - **公司名**：录入上限 16 个字符，卡面仍按 13 字宽截断；界面实时预览「将打印为：……」。13 字与 16 字两张样张已实测等价：132,718 B / 2 页 / 12 + 5 / 跨页 0。
 - 新增依赖全部内嵌（cpp-httplib、miniz、sqlite amalgamation），不需要 Qt。
 
@@ -192,12 +192,6 @@ dev_card_cpp/
 
 以下均为**现状**，不是目标形态：
 
-- **文档/实现差异（待修复，修复前按此规避）**：
-  - 本地模式设计上只监听回环，但当前 `--listen <私网 IP>` 仍会生效并把服务暴露到局域网；修复前本地模式不要传 `--listen`。
-  - 网络版 `--listen 0.0.0.0` / `::` 时，Host 白名单只含机器名与 `allowed_hosts`，客户端直接按 IP 访问会返回 421；需用机器名或把 IP 加入 `allowed_hosts`。
-  - Excel 导入当前不校验“维护电话”必填，手工录入仍必填；导入可产生电话为空的记录。
-  - “打印选中”会与当前筛选取交集；切换筛选后，先前筛选下勾选、但不在当前筛选内的设备不会进入打印，并会从勾选集合移除。
-  - 会话滑动 TTL 不实时落盘，长时间运行后重启可能要求重新登录（见 §2“会话持久化”）。
 - macOS（Apple Silicon，macOS 15+）与 Windows 可运行；macOS 版自 2026-11-17 起用 Developer ID Application 签名并经 Apple 公证 + staple，首次打开无需手动放行。
 - macOS 图标 `shell/mac/DevCard.icns`、Windows `shell/win/DevCard.ico`、web favicon / Apple Touch / PWA / 分享预览图**全部由 `tools/package/make_icons.sh` 从同一份母版统一生成**。
 - Windows 安装器 `packaging/windows/DevCard.iss`（每用户安装、`PrivilegesRequired=lowest`、不注册服务、卸载只删 `{app}` 并提示数据目录）**已编译并实测 `/VERYSILENT` 安装/卸载**；检测到缺少 WebView2 Runtime 时显示可选的「运行环境」安装任务（勾选后下载官方 Evergreen Bootstrapper 并静默安装）。向导页未逐页点、SmartScreen 仍待验；无 Runtime 状态下的真实下载安装已于 2026-11-22 实机验证（Win11 清空 Runtime 静默装回 157.0.4341.60；Win10 19041 干净 VM 34 s 装回并在交互桌面确认窗口与页面渲染，验证脚本 `packaging/windows/test_webview2_clean_vm.ps1`），任务选中/取消/默认与下载失败路径另有模拟验证。
