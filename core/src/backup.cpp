@@ -108,8 +108,11 @@ std::vector<BackupEntry> list_backups(const std::filesystem::path& data_dir) {
 
 void restore_backup(Db& db, const std::filesystem::path& data_dir,
                     std::string_view name) {
+  // Windows 上 "C:foo.db" 带盘符前缀，路径拼接会替换整个路径；NTFS 的
+  // "foo.db:stream" 会被当成数据流。备份名本身不含冒号，直接拒绝。
   if (name.empty() || name.find('/') != std::string_view::npos ||
-      name.find('\\') != std::string_view::npos || name == "." || name == "..") {
+      name.find('\\') != std::string_view::npos ||
+      name.find(':') != std::string_view::npos || name == "." || name == "..") {
     throw AppError("bad_backup", "非法的备份文件名");
   }
   // name 来自 JSON（UTF-8），不能当窄字符直接拼路径。

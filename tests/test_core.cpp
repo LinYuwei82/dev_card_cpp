@@ -1538,6 +1538,18 @@ void run_backup_case(const std::filesystem::path& dir) {
   }
   CHECK(bad_name);
 
+  // Windows 盘符相对路径（C:foo.db）与 NTFS 数据流（foo.db:stream）不含
+  // 斜杠，但拼到 backups/ 下会逃出数据目录，必须按非法文件名拒绝。
+  for (const char* name : {"C:devicedb.db", "devicedb.db:stream"}) {
+    bool rejected = false;
+    try {
+      devcard::restore_backup(db, dir, name);
+    } catch (const devcard::AppError& error) {
+      rejected = std::string(error.code()) == "bad_backup";
+    }
+    CHECK(rejected);
+  }
+
 }
 
 // 场景函数：Db 是局部对象，函数返回即析构，调用方随后删目录才不会撞上打开的库。
