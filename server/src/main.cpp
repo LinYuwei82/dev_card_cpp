@@ -215,11 +215,12 @@ int main(int argc, char** argv) {
         listen = "127.0.0.1";
         listen_source = "默认（本机窗口模式）";
       }
-    } else if (!server_mode && !devcard::is_private_ipv4(listen) &&
-               listen != "127.0.0.1" && listen != "localhost") {
+    } else if (!server_mode && listen != "127.0.0.1" && listen != "localhost" &&
+               listen != "::1" && listen != "[::1]") {
       throw devcard::AppError(
-          "bad_config",
-          "监听地址 " + listen + " 需要配合 --server 使用；本地模式只监听回环。");
+          "bad_listen",
+          "本地模式只允许监听回环地址（127.0.0.1 / localhost / ::1），收到: " +
+              listen + "；需要内网访问请加 --server。");
     }
 
     if (devcard::is_wildcard_listen(listen)) {
