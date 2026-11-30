@@ -1685,16 +1685,18 @@ void run_xlsx_invalid_row_case(const std::filesystem::path& dir) {
   data.rows.push_back({"1号水泵", "B1栋", "1-3层", "13800000001"});
   data.rows.push_back({"只填了电话", "", "", "13800000002"});  // 第 3 行缺必填
   data.rows.push_back({"排风机", "B1栋", "屋顶", "13800000003"});
+  data.rows.push_back({"缺电话", "B2栋", "1-3层", ""});  // 第 5 行：维护电话必填
   const std::string bytes = devcard::xlsx::write_workbook({data});
   CHECK(!bytes.empty());
 
   const devcard::ImportReport report =
       service.import_rows(devcard::xlsx::read(bytes));
   CHECK(report.imported == 2);
-  CHECK(report.skipped_invalid == 1);
-  CHECK(report.invalid_rows.size() == 1);
-  if (!report.invalid_rows.empty()) {
+  CHECK(report.skipped_invalid == 2);
+  CHECK(report.invalid_rows.size() == 2);
+  if (report.invalid_rows.size() == 2) {
     CHECK(report.invalid_rows[0] == 3);
+    CHECK(report.invalid_rows[1] == 5);
   }
   devcard::DeviceDao dao;
   CHECK(dao.count(db, devcard::DeviceQuery{}) == 2);
@@ -1709,22 +1711,37 @@ void run_dedupe_case(const std::filesystem::path& dir) {
   devcard::migrate(db);
   devcard::DeviceService service(db);
 
-  devcard::xlsx::Sheet data;
-  data.name = "设备台账";
-  data.rows.push_back(devcard::DeviceService::expected_header());
-  data.rows.push_back({"1号水泵", "B1栋", "1-3层", ""});             // 保留行，电话为空
-  data.rows.push_back({"1号水泵", "B1栋", "1-3层", "13800000001"});  // 重复：补电话
-  data.rows.push_back({"排风机", "B1栋", "屋顶", "13800000002"});    // 保留行，已有电话
-  data.rows.push_back({"排风机", "B1栋", "屋顶", "13900000000"});    // 重复：不覆盖
-  data.rows.push_back({"消防泵", "A栋", "B1层", "13800000003"});     // 唯一：不动
-  const auto rows = devcard::xlsx::read(devcard::xlsx::write_workbook({data}));
-  CHECK(service.import_rows(rows).imported == 5);
+  // 空白维护电话现在会被导入跳过（与手工新增的必填规则一致），
+  // 这里直接落库，保留「去重时从重复行补电话」的覆盖。
+  devcard::DeviceDao dao;
+  struct SeedRow {
+    const char* name;
+    const char* location;
+    const char* range;
+    const char* phone;
+  };
+  const SeedRow seed[] = {
+      {"1号水泵", "B1栋", "1-3层", ""},             // 保留行，电话为空
+      {"1号水泵", "B1栋", "1-3层", "13800000001"},  // 重复：补电话
+      {"排风机", "B1栋", "屋顶", "13800000002"},    // 保留行，已有电话
+      {"排风机", "B1栋", "屋顶", "13900000000"},    // 重复：不覆盖
+      {"消防泵", "A栋", "B1层", "13800000003"},     // 唯一：不动
+  };
+  db.write([&](devcard::Conn& conn) {
+    for (const SeedRow& row : seed) {
+      devcard::Device device;
+      device.dev_name = row.name;
+      device.location = row.location;
+      device.control_range = row.range;
+      device.phone = row.phone;
+      dao.insert(conn, device);
+    }
+  });
 
   const devcard::DedupeReport merged = service.dedupe(devcard::AuditContext{});
   CHECK(merged.removed == 2);
   CHECK(merged.remaining == 3);
 
-  devcard::DeviceDao dao;
   const auto all = dao.list(db, devcard::DeviceQuery{});
   CHECK(all.size() == 3);
   for (const auto& item : all) {

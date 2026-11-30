@@ -334,8 +334,9 @@ ImportReport DeviceService::import_rows(
       device.control_range = cells[2];
       device.phone = cells[3];
       // 必填字段缺失时只跳过这一行：整批回滚会让用户不知道是哪一行出错。
+      // 维护电话与手工新增同样必填（见 validate），不能因为导入就放宽。
       if (device.dev_name.empty() || device.location.empty() ||
-          device.control_range.empty()) {
+          device.control_range.empty() || device.phone.empty()) {
         ++report.skipped_invalid;
         if (report.invalid_rows.size() < 20) {
           report.invalid_rows.push_back(static_cast<int>(r + 1));
