@@ -37,13 +37,17 @@ import { companyFontCheck, loadFontCoverage, printFontSpec, printFonts, uncovere
 
   function printQuery() {
     var params = new URLSearchParams();
+    // 有勾选快照时只按 id 取数：勾选是用户在台账里的明确选择，
+    // 不能再和当前筛选取交集（否则取消勾选的设备会被筛选结果带回来）。
+    if (printState.ids.length > 0) {
+      params.set('ids', printState.ids.join(','));
+      return params.toString();
+    }
     var f = devicesState.filters;
     if (f.keyword) params.set('keyword', f.keyword);
     if (f.field) params.set('field', f.field);
     if (f.name) params.set('name', f.name);
     if (f.location) params.set('location', f.location);
-    // 台账「打印选中」传进来的是 id 快照；服务端按它再过滤一次。
-    if (printState.ids.length > 0) params.set('ids', printState.ids.join(','));
     return params.toString();
   }
 

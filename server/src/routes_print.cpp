@@ -55,24 +55,13 @@ void register_print_routes(ServerState& state) {
                      // 打印卡片截断上限：随响应返回 print_limit，
                      // 前端文案直接引用该值，不再各自写死数字。
                      constexpr std::size_t kPrintCardLimit = 10000;
-                     while (true) {
-                       const DevicePage page = state.devices->list(query);
-                       if (query.page == 0) total = page.total;
-                       items.insert(items.end(), page.items.begin(), page.items.end());
-                       if (page.items.empty() ||
-                           static_cast<std::int64_t>(items.size()) >= total) {
-                         break;
-                       }
-                       if (items.size() >= kPrintCardLimit) {
-                         truncated = true;
-                         break;
-                       }
-                       ++query.page;
-                     }
 
                      const std::string ids_text = request.get_param_value("ids");
                      if (!ids_text.empty()) {
-                       std::set<std::int64_t> wanted;
+                       // 「打印选中」以勾选时的 id 快照为准，不再与当前筛选取交集，
+                       // 否则取消勾选的设备会被筛选结果悄悄带回来。
+                       std::vector<std::int64_t> wanted;
+                       std::set<std::int64_t> seen;
                        std::size_t start = 0;
                        while (start <= ids_text.size()) {
                          const std::size_t comma = ids_text.find(',', start);
@@ -81,20 +70,45 @@ void register_print_routes(ServerState& state) {
                                         ? std::string::npos
                                         : comma - start);
                          try {
-                           if (!part.empty()) wanted.insert(std::stoll(part));
+                           if (!part.empty()) {
+                             const std::int64_t id = std::stoll(part);
+                             if (seen.insert(id).second) wanted.push_back(id);
+                           }
                          } catch (...) {
                            throw AppError("bad_json", "ids 必须是逗号分隔的数字");
                          }
                          if (comma == std::string::npos) break;
                          start = comma + 1;
                        }
-                       items.erase(
-                           std::remove_if(items.begin(), items.end(),
-                                          [&](const Device& device) {
-                                            return wanted.count(device.id) == 0;
-                                          }),
-                           items.end());
+                       for (const std::int64_t id : wanted) {
+                         if (items.size() >= kPrintCardLimit) {
+                           truncated = true;
+                           break;
+                         }
+                         try {
+                           items.push_back(state.devices->get(id));
+                         } catch (const AppError& error) {
+                           // 勾选后被删除的记录直接跳过，不因一个 id 让整批失败。
+                           if (error.code() != "not_found") throw;
+                         }
+                       }
                        total = static_cast<std::int64_t>(items.size());
+                     } else {
+                       while (true) {
+                         const DevicePage page = state.devices->list(query);
+                         if (query.page == 0) total = page.total;
+                         items.insert(items.end(), page.items.begin(),
+                                      page.items.end());
+                         if (page.items.empty() ||
+                             static_cast<std::int64_t>(items.size()) >= total) {
+                           break;
+                         }
+                         if (items.size() >= kPrintCardLimit) {
+                           truncated = true;
+                           break;
+                         }
+                         ++query.page;
+                       }
                      }
 
                      json array = json::array();
