@@ -264,6 +264,12 @@ ServerHandle::~ServerHandle() {
   if (impl_->heartbeat_thread.joinable()) impl_->heartbeat_thread.join();
   if (impl_->server.is_running()) impl_->server.stop();
   if (impl_->thread.joinable()) impl_->thread.join();
+  // 正常停止时补写一次会话：滑动 TTL 平时按 60 秒节流，最后一次活动
+  // 可能只落在内存里；不补写的话重启后 last_seen 会倒退。
+  if (impl_->sessions_dirty) {
+    std::lock_guard<std::mutex> lock(impl_->sessions_mutex);
+    detail::persist_sessions(*impl_);
+  }
   // 正常析构时删掉自己那一行；异常/强杀留下的行由下次启动按 PID/超时接管。
   if (impl_->db && !impl_->instance_id.empty()) {
     try {

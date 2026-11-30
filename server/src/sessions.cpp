@@ -26,6 +26,8 @@ namespace {
 using nlohmann::json;
 
 constexpr auto kSessionTtlSeconds = 12 * 3600;  // 12 小时，持久化用秒数方便序列化
+// 滑动 TTL 的落盘节流：活动请求只更新内存，最多每 60 秒写一次文件。
+constexpr std::int64_t kSessionFlushIntervalSeconds = 60;
 constexpr const char* kSessionsFileName = "sessions.json";
 
 }  // namespace
@@ -88,6 +90,8 @@ void persist_sessions(ServerState& state) {
     std::filesystem::rename(staging, temp, ec);
     if (ec) std::filesystem::remove(staging, ec);
   }
+  state.sessions_dirty = false;
+  state.sessions_flushed_epoch = now;
 }
 
 void load_sessions(ServerState& state) {
@@ -120,9 +124,18 @@ std::string session_user(ServerState& state, const httplib::Request& request) {
   const auto now_epoch = static_cast<std::int64_t>(std::time(nullptr));
   if (now_epoch - it->second.last_seen_epoch > kSessionTtlSeconds) {
     state.sessions.erase(it);
+    state.sessions_dirty = true;  // 过期项也要从磁盘清掉
     return {};
   }
-  it->second.last_seen_epoch = now_epoch;
+  if (it->second.last_seen_epoch != now_epoch) {
+    it->second.last_seen_epoch = now_epoch;
+    state.sessions_dirty = true;
+  }
+  // 节流落盘：活动请求只更新内存，最多每 60 秒写一次文件。
+  if (state.sessions_dirty &&
+      now_epoch - state.sessions_flushed_epoch >= kSessionFlushIntervalSeconds) {
+    persist_sessions(state);
+  }
   return it->second.user;
 }
 

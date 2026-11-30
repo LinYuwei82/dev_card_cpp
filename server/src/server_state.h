@@ -68,6 +68,10 @@ struct ServerState {
 
   std::mutex sessions_mutex;
   std::map<std::string, Session> sessions;
+  // 滑动 TTL 的落盘节流：last_seen 变化只标 dirty，最多每 60 秒写一次
+  // sessions.json；进程正常退出时再补写一次，避免每个请求都落盘。
+  std::atomic<bool> sessions_dirty{false};
+  std::int64_t sessions_flushed_epoch = 0;  // 上次落盘时间，受 sessions_mutex 保护
 
   // 登录/改密失败限流：内存实现，进程重启清零（不落库）。
   // 双键（来源 IP / 用户名）各自独立计数，任一超限即拒。
