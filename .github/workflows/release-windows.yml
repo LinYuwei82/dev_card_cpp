@@ -11,7 +11,7 @@ name: Windows 发布
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["devcard-v*"]
   workflow_dispatch:
     inputs:
       notes:
