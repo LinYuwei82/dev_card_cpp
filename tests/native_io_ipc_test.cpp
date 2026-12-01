@@ -1,0 +1,188 @@
+// native_io 异步 IPC 共享层单测：线程池固定大小、同 key 串行、取消/完成竞态、
+// 以及 48MB 级任务执行期间调用线程仍能持续调度（消息泵保持响应的最小证据）。
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "native_io_ipc.h"
+
+namespace {
+
+int g_failures = 0;
+
+void expect(bool condition, const char* message) {
+  if (condition) return;
+  std::fprintf(stderr, "FAIL: %s\n", message);
+  ++g_failures;
+}
+
+bool wait_until(const std::function<bool()>& predicate, std::chrono::milliseconds timeout) {
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (std::chrono::steady_clock::now() < deadline) {
+    if (predicate()) return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  return predicate();
+}
+
+void test_parallel_distinct_keys() {
+  devcard::shell::SerialTaskRunner runner(4);
+  std::atomic<int> running{0};
+  std::atomic<int> peak{0};
+  std::atomic<int> finished{0};
+  constexpr int kTasks = 4;
+
+  for (int i = 0; i < kTasks; ++i) {
+    runner.post("key-" + std::to_string(i), [&running, &peak, &finished] {
+      const int now = ++running;
+      int observed = peak.load();
+      while (now > observed && !peak.compare_exchange_weak(observed, now)) {
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(120));
+      --running;
+      ++finished;
+    });
+  }
+
+  expect(wait_until([&finished] { return finished.load() == kTasks; },
+                    std::chrono::milliseconds(3000)),
+         "不同 key 的任务应在 3 秒内完成");
+  expect(peak.load() >= 2, "不同 key 的任务应能并行执行（峰值并发 >= 2）");
+}
+
+void test_same_key_serial() {
+  devcard::shell::SerialTaskRunner runner(4);
+  std::atomic<int> running{0};
+  std::atomic<int> peak{0};
+  std::atomic<int> finished{0};
+  std::mutex order_mutex;
+  std::vector<int> order;
+
+  for (int i = 0; i < 5; ++i) {
+    runner.post("same-file", [&, i] {
+      const int now = ++running;
+      int observed = peak.load();
+      while (now > observed && !peak.compare_exchange_weak(observed, now)) {
+      }
+      {
+        std::lock_guard<std::mutex> lock(order_mutex);
+        order.push_back(i);
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(15));
+      --running;
+      ++finished;
+    });
+  }
+
+  expect(wait_until([&finished] { return finished.load() == 5; },
+                    std::chrono::milliseconds(3000)),
+         "同 key 的 5 个任务应在 3 秒内完成");
+  expect(peak.load() == 1, "同一文件路径的命令必须串行，峰值并发应为 1");
+  std::lock_guard<std::mutex> lock(order_mutex);
+  expect(order.size() == 5, "同 key 的任务不应丢失");
+  for (size_t i = 0; i < order.size(); ++i) {
+    expect(order[i] == static_cast<int>(i), "同 key 的任务应按提交顺序执行");
+  }
+}
+
+void test_registry_cancel_and_finish() {
+  devcard::shell::NativeIoRequestRegistry registry;
+  auto request = registry.begin("req-1", "openFile");
+  expect(request != nullptr, "合法 request_id 应登记成功");
+  expect(registry.begin("req-1", "openFile") == nullptr, "重复 request_id 必须拒绝");
+  expect(registry.is_live("req-1"), "未取消的请求应处于存活状态");
+  expect(registry.cancel("req-1"), "取消在途请求应成功");
+  expect(!registry.is_live("req-1"), "取消后请求不再存活");
+  expect(registry.finish("req-1") == nullptr, "取消后的完成结果必须丢弃");
+
+  auto live = registry.begin("req-2", "saveFile");
+  expect(live != nullptr, "第二个 request_id 应登记成功");
+  auto finished = registry.finish("req-2");
+  expect(finished != nullptr && finished->id == "req-2", "正常完成应返回请求状态");
+  expect(registry.finish("req-2") == nullptr, "重复完成必须返回空");
+  expect(registry.size() == 0, "完成/取消后注册表应清空");
+}
+
+void test_large_task_keeps_caller_responsive() {
+  devcard::shell::SerialTaskRunner runner(2);
+  std::atomic<bool> started{false};
+  std::atomic<bool> finished{false};
+  const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+  const std::filesystem::path temp =
+      std::filesystem::temp_directory_path() /
+      ("devcard-native-io-" + std::to_string(stamp) + ".bin");
+
+  runner.post("large-file", [&started, &finished, temp] {
+    started.store(true);
+    // 48MB 级真实工作：整文件写入 → 读回 → base64 编码，模拟保存/打开。
+    std::vector<unsigned char> data(48u * 1024u * 1024u, 0xA5);
+    {
+      std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+      out.write(reinterpret_cast<const char*>(data.data()),
+                static_cast<std::streamsize>(data.size()));
+    }
+    std::vector<unsigned char> read_back(data.size());
+    {
+      std::ifstream in(temp, std::ios::binary);
+      in.read(reinterpret_cast<char*>(read_back.data()),
+              static_cast<std::streamsize>(read_back.size()));
+    }
+    std::error_code ec;
+    std::filesystem::remove(temp, ec);
+
+    std::string encoded;
+    encoded.reserve(read_back.size() * 4 / 3 + 4);
+    static const char kAlphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for (size_t i = 0; i + 2 < read_back.size(); i += 3) {
+      const unsigned int chunk = (static_cast<unsigned int>(read_back[i]) << 16) |
+                                 (static_cast<unsigned int>(read_back[i + 1]) << 8) |
+                                 static_cast<unsigned int>(read_back[i + 2]);
+      encoded.push_back(kAlphabet[(chunk >> 18) & 0x3F]);
+      encoded.push_back(kAlphabet[(chunk >> 12) & 0x3F]);
+      encoded.push_back(kAlphabet[(chunk >> 6) & 0x3F]);
+      encoded.push_back(kAlphabet[chunk & 0x3F]);
+    }
+    expect(read_back == data, "48MB 文件写入后应原样读回");
+    expect(!encoded.empty(), "48MB 任务应产出编码数据");
+    finished.store(true);
+  });
+
+  expect(wait_until([&started] { return started.load(); }, std::chrono::milliseconds(1000)),
+         "大任务应在线程池中启动");
+  const auto begin = std::chrono::steady_clock::now();
+  int ticks = 0;
+  while (!finished.load() &&
+         std::chrono::steady_clock::now() - begin < std::chrono::milliseconds(5000)) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    ++ticks;
+  }
+  const double elapsed =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+  std::printf("large-task: caller ticks=%d elapsed=%.1fms\n", ticks, elapsed);
+  expect(finished.load(), "大任务应在 5 秒内完成");
+  expect(ticks >= 15, "大任务执行期间调用线程应持续获得调度（>=15 次 5ms 心跳）");
+  expect(elapsed >= 100.0, "大任务应占用可观测的非零时间");
+}
+
+}  // namespace
+
+int main() {
+  test_parallel_distinct_keys();
+  test_same_key_serial();
+  test_registry_cancel_and_finish();
+  test_large_task_keeps_caller_responsive();
+  if (g_failures != 0) {
+    std::fprintf(stderr, "%d native_io IPC test(s) failed\n", g_failures);
+    return 1;
+  }
+  std::printf("native_io IPC tests passed\n");
+  return 0;
+}

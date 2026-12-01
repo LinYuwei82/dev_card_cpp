@@ -37,6 +37,17 @@ add_test(NAME devcard_no_opposans_tests
         -DFONTS_DIR=${CMAKE_SOURCE_DIR}/web/fonts
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_no_opposans.cmake)
 
+# native_io 异步 IPC 共享层：固定线程池、同文件串行、request_id 取消语义。
+# 纯头文件实现，mac/Linux 上即可回归，不依赖 WebView。
+find_package(Threads REQUIRED)
+add_executable(devcard_native_io_ipc_tests
+               "${CMAKE_CURRENT_SOURCE_DIR}/native_io_ipc_test.cpp")
+target_include_directories(devcard_native_io_ipc_tests
+                           PRIVATE "${CMAKE_SOURCE_DIR}/shell/common")
+target_link_libraries(devcard_native_io_ipc_tests PRIVATE Threads::Threads)
+devcard_add_build_stamp(devcard_native_io_ipc_tests)
+add_test(NAME devcard_native_io_ipc_tests COMMAND devcard_native_io_ipc_tests)
+
 # 生成器本身的验收：跨字符切口、尺寸、换行保真、CR 政策、块数。
 add_executable(devcard_embed_web_tests test_embed_web.cpp)
 target_link_libraries(devcard_embed_web_tests PRIVATE devcard_core)

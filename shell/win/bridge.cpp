@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include "about_dialog.h"
+#include "../common/native_io_ipc.h"
 #include "print_export.h"
 #include "save_file.h"
 #include "shell_state.h"
@@ -38,6 +39,28 @@ void HandleBridgeMessage(const std::wstring& json_text) {
       SaveFileFromBridge(message.value("filename", std::string()),
                          message.value("title", std::string()),
                          message.value("contentBase64", std::string()));
+    } else if (action == "nativeIo") {
+      // 异步文件 IO：只登记、弹对话框、入队，结果按 request_id 回推。
+      const std::string request_id = message.value("request_id", std::string());
+      const std::string op = message.value("op", std::string());
+      const nlohmann::json payload =
+          message.contains("payload") && message["payload"].is_object()
+              ? message["payload"]
+              : nlohmann::json::object();
+      if (op == "saveFile") {
+        StartSaveFileRequest(request_id, payload.value("filename", std::string()),
+                             payload.value("title", std::string()),
+                             payload.value("base64", std::string()));
+      } else if (op == "openFile") {
+        StartOpenFileRequest(request_id, payload.value("filter_name", std::string()),
+                             payload.value("filter_spec", std::string()));
+      } else {
+        FailNativeIoRequest(request_id, op, devcard::shell::kNativeIoCodeUnknownOp,
+                            "未知的 native_io 操作");
+      }
+    } else if (action == "cancelNativeIo") {
+      // 前端超时/AbortSignal：只标记作废，迟到结果不再回推。
+      CancelNativeIoRequest(message.value("request_id", std::string()));
     } else if (action == "print") {
       ShowPrintDialog();
     } else if (action == "printDone") {

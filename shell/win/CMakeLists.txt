@@ -41,6 +41,7 @@ target_include_directories(DevCard PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 target_compile_definitions(DevCard PRIVATE UNICODE _UNICODE)
 target_include_directories(DevCard PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../common"
     "${DEVCARD_WEBVIEW2_INCLUDE}"
     "${PROJECT_SOURCE_DIR}/third_party/nlohmann"
 )

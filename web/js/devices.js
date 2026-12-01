@@ -1,6 +1,7 @@
 import { PAGE_SIZE, api, appState, devicesState, el, escapeHtml, handleAuthFailure, printState, toast, updateStatusCount } from './core.js';
 import { uncoveredChars } from './fonts.js';
 import { setView } from './session.js';
+import { base64ToBytes, isNativeIoBridgeAvailable, openFile, saveFile } from './native_io.js';
 
   // ---------- 设备台账 ----------
   function totalPages() {
@@ -226,6 +227,28 @@ import { setView } from './session.js';
   });
 
   el.importBtn.addEventListener('click', function () {
+    // 桌面壳：走 native_io 异步打开桥（整文件读取在原生线程池，不卡 UI）。
+    // 浏览器或旧壳没有这条桥时，仍用隐藏 file input。
+    if (isNativeIoBridgeAvailable()) {
+      el.importBtn.disabled = true;
+      openFile('Excel 文件', '*.xlsx')
+        .then(function (result) {
+          if (!result) {
+            el.importBtn.disabled = false;  // 用户取消
+            return;
+          }
+          var file = new File([base64ToBytes(result.base64)], result.name, {
+            type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          });
+          uploadImportFile(file);
+        })
+        .catch(function (error) {
+          el.importBtn.disabled = false;
+          if (handleAuthFailure(error)) return;
+          toast(error.message, 'error');
+        });
+      return;
+    }
     el.importFile.value = '';
     el.importFile.click();
   });
@@ -236,6 +259,10 @@ import { setView } from './session.js';
   function handleImportFile() {
     var file = el.importFile.files && el.importFile.files[0];
     if (!file) return;
+    uploadImportFile(file);
+  }
+
+  function uploadImportFile(file) {
     el.importBtn.disabled = true;
     fetch('/api/devices/import', {
       method: 'POST',
@@ -339,9 +366,18 @@ import { setView } from './session.js';
         return response.blob();
       })
       .then(function (blob) {
-        // 桌面壳（macOS NSSavePanel / Windows IFileSaveDialog）具备 saveFile 桥，
+        // 桌面壳（macOS NSSavePanel / Windows IFileSaveDialog）具备保存桥，
         // 由壳层弹保存对话框；浏览器没有壳，退回 <a download>。
-        // 旧版壳没有 __devcardSaveFile 标记，仍走浏览器下载，避免 Promise 卡死。
+        // 新壳走 native_io 的 Promise 异步桥；旧壳仍用 __devcardSaveResult 回调。
+        if (isNativeIoBridgeAvailable()) {
+          return blob.arrayBuffer().then(function (buffer) {
+            return saveFile(options.filename, bytesToBase64(buffer), options);
+          }).then(function (ok) {
+            if (ok === false) return null;  // 取消：安静退出，不提示不落文件
+            toast(options.okText);
+            return null;
+          });
+        }
         if (!window.__devcardShell || !bridge || !window.__devcardSaveFile) {
           downloadInBrowser(blob, options.filename);
           toast(options.okText);

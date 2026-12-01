@@ -11,6 +11,7 @@
 
 #include <windows.h>
 
+#include <cstdlib>
 #include <exception>
 #include <memory>
 #include <string>
@@ -22,6 +23,7 @@
 #include "devcard/server.h"
 #include "downloads.h"
 #include "print_export.h"
+#include "save_file.h"
 #include "shell_state.h"
 #include "webview_host.h"
 
@@ -46,6 +48,8 @@ namespace {
 // 启动速度优化：server 初始化在后台线程跑，就绪后通过自定义消息通知主线程。
 // 消息载荷是堆上的 ServerStartupResult，主线程接管 unique_ptr。
 constexpr UINT WM_APP_SERVER_READY = WM_APP + 7;
+// 诊断用 UI 心跳：验证大文件 IO 期间消息泵仍在转（默认不开，仅写启动日志）。
+constexpr UINT_PTR kUiHeartbeatTimer = 6;
 
 struct ServerStartupResult {
   std::unique_ptr<devcard::ServerHandle> server;  // null 表示启动失败
@@ -79,11 +83,22 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam,
         FinishPrint(hwnd, false);
         return 0;
       }
+      if (wparam == kUiHeartbeatTimer) {
+        // 诊断开关 DEVCARD_SHELL_UI_HEARTBEAT=1：每 250ms 打一条。
+        // 打开/保存大文件期间该序列应持续递增，说明 UI 线程没有被 IO 占住。
+        static unsigned long long heartbeat_seq = 0;
+        StartupLog(("ui_heartbeat seq=" + std::to_string(++heartbeat_seq)).c_str());
+        return 0;
+      }
       return DefWindowProcW(hwnd, message, wparam, lparam);
     case devcard::win::kUpdateResultMessage:
       // 后台 fetch 结果回流：交回引擎 onManifest（已在 UI 线程）
       if (devcard::win::handle_update_message(hwnd, lparam)) return 0;
       return DefWindowProcW(hwnd, message, wparam, lparam);
+    case devcard::win::kNativeIoResultMessage:
+      // 工作线程只 PostMessage；WebView2 调用在这里统一落到 UI 线程。
+      devcard::win::HandleNativeIoResultMessage(lparam);
+      return 0;
     case WM_APP_SERVER_READY: {
       std::unique_ptr<ServerStartupResult> res(
           reinterpret_cast<ServerStartupResult*>(lparam));
@@ -114,6 +129,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam,
       }
       return 0;
     case WM_DESTROY:
+      // 在途文件请求全部作废：工作线程完成时 finish() 返回空，不再往页面推结果。
+      devcard::win::ShutdownNativeIo();
       PostQuitMessage(0);
       return 0;
     default:
@@ -216,6 +233,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
   ShowWindow(g.hwnd, SW_SHOW);
   UpdateWindow(g.hwnd);
   StartupLog("shell_window_visible");
+
+  // 诊断开关：验证大文件 IO 期间 UI 消息泵是否仍在转，默认不写心跳日志。
+  if (std::getenv("DEVCARD_SHELL_UI_HEARTBEAT") != nullptr) {
+    SetTimer(g.hwnd, kUiHeartbeatTimer, 250, nullptr);
+  }
 
   // server 后台启动：就绪后 PostMessageW(WM_APP_SERVER_READY)，主线程接管。
   std::thread([options]() mutable {

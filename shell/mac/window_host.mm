@@ -76,11 +76,13 @@
   bridge.aboutHandler = about_handler;
   [controller addScriptMessageHandler:bridge name:@"devcard"];
   // 页面据此判断是壳内还是普通浏览器，决定「导出 PDF」按钮的行为。
-  // __devcardSaveFile 表示壳具备 saveFile 桥（NSSavePanel），xlsx 导出走它。
+  // __devcardSaveFile 表示壳具备旧版 saveFile 桥（NSSavePanel）。
+  // __devcardNativeIo 表示壳具备异步 native_io 桥（结果按 request_id 回推）。
   [controller
       addUserScript:[[WKUserScript alloc]
                         initWithSource:@"window.__devcardShell = true; "
-                                       @"window.__devcardSaveFile = true;"
+                                       @"window.__devcardSaveFile = true; "
+                                       @"window.__devcardNativeIo = true;"
                          injectionTime:WKUserScriptInjectionTimeAtDocumentStart
                       forMainFrameOnly:YES]];
   config.userContentController = controller;

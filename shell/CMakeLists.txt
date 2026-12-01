@@ -22,6 +22,7 @@ add_executable(DevCard MACOSX_BUNDLE
     ${DEVCARD_APP_ICON})
 target_include_directories(DevCard PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/mac"
+    "${CMAKE_CURRENT_SOURCE_DIR}/common"
     "${SPARKLE_ROOT}/Sparkle.framework/Headers")
 
 # Sparkle 2 自更新框架：放在仓库 3rdparty/sparkle，随包分发。
