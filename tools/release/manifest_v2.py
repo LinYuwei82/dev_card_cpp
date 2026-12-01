@@ -58,10 +58,14 @@ ROLE_EXT = {
     "dmg": "macos-arm64.dmg",
     "setup": "win64-setup.exe",
     "portable": "win64-portable.zip",
+    # 桌面壳单文件（relayup file 模式），远端命名为 <product>-shell-<ver>-win64.exe。
+    "shell": "win64.exe",
+    # 绿色版整树归档（relayup archive 模式），根目录即安装根内容。
+    "shell-tree": "win64-tree.zip",
 }
 PLATFORM_ROLES = {
     "macos": ("dmg",),
-    "windows": ("setup", "portable"),
+    "windows": ("setup", "portable", "shell", "shell-tree"),
 }
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 
@@ -404,6 +408,10 @@ def sha256_file(path: Path) -> str:
 
 
 def v2_artifact_name(product: str, version: str, role: str) -> str:
+    if role == "shell":
+        return f"{product}-shell-{version}-win64.exe"
+    if role == "shell-tree":
+        return f"{product}-shell-{version}-win64-tree.zip"
     return f"{product}-{version}-{ROLE_EXT[role]}"
 
 
@@ -460,8 +468,10 @@ def build_platform_section(args: argparse.Namespace) -> Dict[str, Any]:
 
     if args.platform == "macos" and "dmg" not in artifacts:
         die("macos 平台缺少必需产物 dmg")
-    if args.platform == "windows" and not ("setup" in artifacts or "portable" in artifacts):
-        die("windows 平台至少需要 setup 或 portable 之一")
+    if args.platform == "windows" and not ("setup" in artifacts or "portable" in artifacts
+                                           or "shell" in artifacts
+                                           or "shell-tree" in artifacts):
+        die("windows 平台至少需要 setup / portable / shell / shell-tree 之一")
 
     section: Dict[str, Any] = {
         "version": version,
@@ -570,6 +580,19 @@ def command_verify(args: argparse.Namespace) -> int:
         if path2.stat().st_size != entry.get("size"):
             die(f"{role} size 不符：清单 {entry.get('size')}，文件 {path2.stat().st_size}")
         print(f"  {role} 与本地产物一致（{path2.name}）")
+    if args.file:
+        path3 = Path(args.file)
+        if not path3.is_file():
+            die(f"产物不存在：{path3}")
+        actual = sha256_file(path3)
+        size = path3.stat().st_size
+        matched = [(name, role) for name, section in platforms.items()
+                   for role, entry in (section.get("artifacts") or {}).items()
+                   if entry.get("sha256") == actual and entry.get("size") == size]
+        if not matched:
+            die(f"文件未命中清单产物：{path3.name} sha256={actual}")
+        name, role = matched[0]
+        print(f"  {name}/{role} 与下载文件一致（{path3.name}）")
     return 0
 
 
@@ -639,6 +662,9 @@ def cmd_selftest(args: argparse.Namespace) -> int:
         got_sha = m1["platforms"]["macos"]["artifacts"]["dmg"]["sha256"]
         assert got_sha == hashlib.sha256(b"fake-dmg").hexdigest(); n += 1
         main(["verify", "--manifest", str(out1), "--pub", str(pub)]); n += 1
+        # 兼容服务端 legacy 更新器的 --file 调用
+        main(["verify", "--manifest", str(out1), "--pub", str(pub),
+              "--file", str(dmg)]); n += 1
 
         out2 = Path(td) / "m2.json"
         main(["generate", "--product", "mote", "--channel", "stable",
@@ -754,6 +780,10 @@ def build_parser() -> argparse.ArgumentParser:
     ver.add_argument("--key", default="", help="没有公钥文件时用私钥推导")
     ver.add_argument("--artifact", action="append", default=[],
                      help="产物比对，格式 role=path，可重复")
+    # 服务端 legacy 更新器历史上按 --file <下载文件> 调用；保留该入口，
+    # 只校验文件哈希/大小能命中清单中的任一产物，不依赖文件名。
+    ver.add_argument("--file", default="",
+                     help="兼容旧调用：待校验产物路径，命中清单任一产物即可")
     ver.set_defaults(func=command_verify)
 
     pk = sub.add_parser("pubkey", help="从私钥导出公钥 / PEM 对")
