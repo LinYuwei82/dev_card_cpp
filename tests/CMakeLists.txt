@@ -45,6 +45,11 @@ add_executable(devcard_native_io_ipc_tests
 target_include_directories(devcard_native_io_ipc_tests
                            PRIVATE "${CMAKE_SOURCE_DIR}/shell/common")
 target_link_libraries(devcard_native_io_ipc_tests PRIVATE Threads::Threads)
+if(WIN32)
+  # timeBeginPeriod(1)：Windows 默认计时器精度约 15.6ms，会放大 5ms 睡眠，
+  # 让“调用线程持续被调度”的断言失真；只影响测试进程，不改生产代码。
+  target_link_libraries(devcard_native_io_ipc_tests PRIVATE winmm)
+endif()
 devcard_add_build_stamp(devcard_native_io_ipc_tests)
 add_test(NAME devcard_native_io_ipc_tests COMMAND devcard_native_io_ipc_tests)
 
