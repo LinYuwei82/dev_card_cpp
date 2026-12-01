@@ -147,6 +147,22 @@ void initialize_state(ServerState& state, const ServerOptions& options,
   state.users = std::make_unique<UserService>(*state.db);
   state.local_token = random_token();
   state.server.set_payload_max_length(8 * 1024 * 1024);
+  // 连接形态：局域网 5–20 个浏览器客户端，首屏会并发拉几个静态资源，没有任何
+  // 长轮询/流式接口。以下三项都按这个形态定，不用 httplib 的硬件相关默认值。
+  // 读写各 10s：最大请求体 8MB，100Mbps 局域网不到 1s，退化的 2.4GHz WiFi
+  // 按 1MB/s 算约 8s，留出余量；同时给「连上但不发数据」的连接一个明确上限。
+  state.server.set_read_timeout(10, 0);
+  state.server.set_write_timeout(10, 0);
+  // 每个连接只处理一个请求（httplib 按连接占用工作线程）：默认 keep-alive 会把
+  // 空闲连接占到 5s 超时，浏览器每个页面又开多条连接，人多时新请求只能排队。
+  // 改为 1 后连接在响应写出后立即释放线程；局域网新建连接的毫秒级开销远小于排队。
+  state.server.set_keep_alive_max_count(1);
+  // 固定线程池：默认值是 max(8, 硬件线程数-1)（本机 9、4 核机器 8），不同机器上
+  // 排队行为不一致。16 覆盖文档给出的 5–20 客户端并发上限，余量用于首屏静态资源
+  // 的并行加载；真正的并发数据库工作仍受读池 2 + 写连接 1 约束。
+  state.server.new_task_queue = [] {
+    return new httplib::ThreadPool(16);
+  };
   log_startup("db_open_migrate_seed", t_startup);
 #ifdef _WIN32
   // Windows 的 SO_REUSEADDR 允许第二个进程绑同一端口，两边会随机抢连接；

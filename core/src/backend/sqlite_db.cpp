@@ -5,6 +5,7 @@
 #include <sqlite3.h>
 
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <memory>
@@ -20,10 +21,15 @@
 namespace devcard {
 namespace {
 
-// 写争用的等待上限。正常并发（5–20 客户端）由 write_mutex_ 串行化，不会触发；
-// 只有外部工具（DB 浏览器、备份脚本）持锁时才会等。超时后向上抛 locked，
-// 由 HTTP 层映射成 423，让用户看到「数据库正被其他程序占用」，不无限重试。
+// SQLite 自身的写争用等待上限。正常并发（5–20 客户端）由 write_mutex_ 串行化，
+// 不会触发；只有外部工具（DB 浏览器、备份脚本）持锁时才会等。
 constexpr int kBusyTimeoutMs = 5000;
+
+// 进程内写锁（write_mutex_）的等待上限，与 SQLite busy_timeout 同为 5 秒：
+// 正常 5–20 客户端的写事务是毫秒级，只有备份/恢复、批量导入这类长事务才会占住写锁。
+// 等不到时不能无限挂住调用方（HTTP 工作线程会被一起拖住），抛 locked 由 HTTP 层
+// 映射成 423，让客户端稍后重试；这条错误码在 error_status 表里已有登记。
+constexpr int kWriteLockTimeoutMs = 5000;
 
 [[noreturn]] void throw_sqlite(sqlite3* db, const char* what) {
   const char* message = db ? sqlite3_errmsg(db) : "sqlite error";
@@ -163,7 +169,7 @@ class SqliteDb final : public Db {
   std::filesystem::path file_;
   sqlite3* write_ = nullptr;
   std::unique_ptr<SqliteConn> write_conn_;
-  std::mutex write_mutex_;
+  std::timed_mutex write_mutex_;
 
   mutable std::mutex pool_mutex_;
   mutable std::condition_variable pool_cv_;
@@ -206,12 +212,16 @@ SqliteDb::~SqliteDb() {
 }
 
 void SqliteDb::write_raw(const std::function<void(Conn&)>& fn) {
-  std::lock_guard<std::mutex> lock(write_mutex_);
+  std::lock_guard<std::timed_mutex> lock(write_mutex_);
   fn(*write_conn_);
 }
 
 void SqliteDb::write(const std::function<void(Conn&)>& fn) {
-  std::lock_guard<std::mutex> lock(write_mutex_);
+  // 写锁必须有上限：长事务（备份/恢复、批量导入）持锁时，其他写请求不能无限排队。
+  std::unique_lock<std::timed_mutex> lock(write_mutex_, std::defer_lock);
+  if (!lock.try_lock_for(std::chrono::milliseconds(kWriteLockTimeoutMs))) {
+    throw AppError("locked", "数据库繁忙，请稍后重试");
+  }
   exec_checked(write_, "BEGIN IMMEDIATE");
   try {
     fn(*write_conn_);
@@ -223,7 +233,7 @@ void SqliteDb::write(const std::function<void(Conn&)>& fn) {
 }
 
 void SqliteDb::checkpoint() {
-  std::lock_guard<std::mutex> lock(write_mutex_);
+  std::lock_guard<std::timed_mutex> lock(write_mutex_);
   // PASSIVE：能写多少写多少，遇到读者不阻塞，失败也不影响主流程。
   exec_quiet(write_, "PRAGMA wal_checkpoint(PASSIVE)");
 }
