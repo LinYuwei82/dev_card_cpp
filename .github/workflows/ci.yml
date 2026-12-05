@@ -88,6 +88,13 @@ jobs:
       - name: 配置
         run: cmake --preset macos-release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 
+      # 临时诊断：确认 runner 的 libc++ 是否暴露 std::stop_token。
+      - name: 诊断 libc++ stop_token
+        run: |
+          xcodebuild -version
+          echo | /usr/bin/c++ -std=c++23 -dM -E -x c++ - | grep -E "_LIBCPP_STD_VER|_LIBCPP_HAS_THREADS|_LIBCPP_HAS_NO_THREADS" || true
+          echo '#include <stop_token>' | /usr/bin/c++ -std=c++23 -fsyntax-only -x c++ - && echo STOP_TOKEN_OK || echo STOP_TOKEN_MISSING
+
       - name: 构建
         run: cmake --build build/release --parallel
 
