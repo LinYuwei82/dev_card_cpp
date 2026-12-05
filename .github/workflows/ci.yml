@@ -52,6 +52,20 @@ jobs:
       - name: 单元测试
         run: npm test
 
+  code-size:
+    name: 代码规模检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 500 行门禁
+        run: python3 tools/verify/check_code_size.py
+      - name: 规模检查单元测试
+        run: python3 tools/verify/test_code_size.py
+
   windows-build:
     name: Windows 构建
     runs-on: windows-latest
