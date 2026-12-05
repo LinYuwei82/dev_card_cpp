@@ -14,7 +14,7 @@
 | 安装器结构 | PASS（静态） | 日志确认写入 `DevCard.exe`、`devcard-server.exe`、`VERSION.txt`、`fonts/*.ttf` 和 `uninstall.exe`；注册项为 `HKCU\...\Uninstall\DevCard2.YuweiLin`，DisplayName 为 `DevCard 2` |
 | Windows 安装/卸载/静默覆盖（L2） | BLOCKED | 本机为 macOS 且无 Wine；未伪造执行结果。Windows 执行脚本已就绪：`packaging/windows/test_nsis_install.ps1` |
 | ARCH-01A 行数/CI | FAIL | 本地扫描 246 文件、0 超限、0 错误，单元测试 7/7 通过；但 CI 未调用 `check_code_size.py`，不满足“CI 实际生效” |
-| ARCH-01B 复杂度 | BLOCKED（本地已通过，待 CI 首跑） | ESLint 配置与本地 lint 已通过；CI 新增 `frontend-lint` 任务，`.clang-tidy` 已配置。仍缺 CI 实际运行结果，C++ clang-tidy 尚未执行 |
+| ARCH-01B 复杂度 | PASS | 本地 lint/check/test 通过；CI `frontend-lint`、`cpp-tidy` 首跑全绿（run 47528156855）。clang-tidy 采用 62 条存量基线棘轮，新增超阈值函数直接阻断 |
 | ARCH-01C 人工职责评审 | BLOCKED | 只做了抽样：最大源文件 485 行；`shell/fenestra/update_service.cpp` 仍在持锁期间做同步网络 I/O。覆盖面和整改未完成 |
 
 ## NSIS 编译证据
@@ -90,12 +90,15 @@ npm test       → 5 files / 29 tests passed
   - `DevicesPage.svelte`、`PrintCard.svelte`：each 块补 key；
   - `SystemSettings.svelte`：可编辑草稿保留 `$state + $effect`，对误报规则做带原因的单行豁免。
 
-仍未完成：
+已完成：
 
-- CI 已清障：`windows-build` 删除了已失效的 `shell/win` WebView2 获取、`web/fonts` 绿色包和 Inno 安装步骤，只保留配置/构建/CTest；`macos-build` 增加 `CMAKE_EXPORT_COMPILE_COMMANDS=ON`，为 clang-tidy 预留编译数据库。
-- `.github/workflows/ci.yml` 新增 `frontend-lint` 任务（`npm ci` → `lint` → `check` → `test`），但尚未在 GitHub 上产生运行记录。
-- 新增根目录 `.clang-tidy`（`readability-function-size`、`readability-function-cognitive-complexity`，阈值 120/80/20），本机无 clang-tidy，尚未执行；也尚未接入 CI job。
-- 因此 ARCH-01B 保持 `BLOCKED`，等 CI 首跑和 clang-tidy 实际结果后再改 `PASS`。
+- `.github/workflows/ci.yml` 新增 `frontend-lint` 任务（`npm ci` → `lint` → `check` → `test`），CI 首跑通过。
+- 新增根目录 `.clang-tidy`（`readability-function-size`、`readability-function-cognitive-complexity`，阈值 120/80/20），并新增 `cpp-tidy` 任务实际执行。
+- macOS runner 默认 Xcode 16.4 不暴露 `std::stop_token`；CI 已显式切换到 Xcode 26.x，macOS 构建通过。
+- clang-tidy 存量 62 条记入 `tools/verify/tidy_baseline.json`，由 `tools/verify/tidy_gate.py` 做棘轮：新增违规失败，存量改善可销账。
+- CI 首绿：<https://github.com/LinYuwei82/dev_card_cpp/actions/runs/47528156855>（run `47528156855`，PR #1）。
+
+剩余：62 条存量复杂度问题属于 ARCH-01C/后续重构范围，不在 ARCH-01B 首绿中一次性清掉。
 
 ### ARCH-01C（抽样，不构成通过）
 
@@ -113,5 +116,5 @@ npm test       → 5 files / 29 tests passed
 
 1. 在 Windows VM 运行 `test_nsis_install.ps1`，至少覆盖同版本静默覆盖；有 2.0.0 与 2.0.1 两个包时补版本升级覆盖。
 2. 用 2.0 真实 win64 负载重编译安装器，替换 1.4.7 机制测试负载。
-3. 接入 CI：`check_code_size.py`、ESLint（补依赖和配置）、C++ clang-tidy；ARCH-01C 另行安排核心模块评审。
+3. 把 `check_code_size.py` 接入 CI 关闭 ARCH-01A；ARCH-01C 按 62 条 clang-tidy 基线逐项整改并更新基线。
 4. 并行会话完成提交/回退后，再跑全量构建与 CTest。

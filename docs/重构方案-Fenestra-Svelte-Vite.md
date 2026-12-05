@@ -267,7 +267,7 @@ Fenestra WebView
 3. 对会保留的超限文件标记 `split`，在触碰该文件的同一阶段拆分并更新基线，不能用“以后再说”。最终发布前基线中的超限记录必须为空，不允许永久豁免。
 4. **ARCH-01 拆成三部分独立留证，不能用一个脚本结果替代全部架构验收（v2.2）**：
    - **ARCH-01A 行数与存量基线**：CI 必须实际调用 `tools/verify/check_code_size.py`，检查新文件 ≤500 行、存量不超基线、删除项销账，并上传/保存扫描结果。本地手动运行不等于 CI 已接入。
-   - **ARCH-01B 函数/类复杂度**：TypeScript/Svelte 在 ESLint 中启用 `max-lines: 500`、`max-lines-per-function`、`max-statements`、`complexity` 等规则；C++ 接入 clang-tidy 的 `readability-function-size`、`readability-function-cognitive-complexity`（或等价检查）；Python 发布脚本由圈复杂度/函数规模检查与评审控制。阈值可在阶段 1 校准，但只能收紧，不能放宽 500 行或取消职责审查。工具无法覆盖的 Svelte store 职责、C++ 类协作者数量仍需人工检查。2026-12-05 已落为 `frontend/eslint.config.js`（500/120/80/20）并本地通过；CI 已接入 `frontend-lint`（`npm ci`→`lint`→`check`→`test`），待 GitHub 首跑；根目录 `.clang-tidy` 已配置，尚未执行。
+   - **ARCH-01B 函数/类复杂度**：TypeScript/Svelte 在 ESLint 中启用 `max-lines: 500`、`max-lines-per-function`、`max-statements`、`complexity` 等规则；C++ 接入 clang-tidy 的 `readability-function-size`、`readability-function-cognitive-complexity`（或等价检查）；Python 发布脚本由圈复杂度/函数规模检查与评审控制。阈值可在阶段 1 校准，但只能收紧，不能放宽 500 行或取消职责审查。工具无法覆盖的 Svelte store 职责、C++ 类协作者数量仍需人工检查。2026-12-05 已落为 `frontend/eslint.config.js`（500/120/80/20）并本地通过；CI 已接入 `frontend-lint`、`cpp-tidy` 并首绿；`.clang-tidy` 以 62 条存量基线和 `tools/verify/tidy_gate.py` 做棘轮，新增违规直接阻断。
    - **ARCH-01C 人工职责评审**：PR 自检必须回答文件是否 ≤500 行、函数是否单一抽象层级、类是否只有一个变化原因、是否可独立测试；评审需指出上帝函数/类、无意义拆分和跨域耦合，发现后即使测试通过也不得合并。验收报告记录评审样本和整改证据，而不是只写“已评审”。
 5. 当前 500 行限制明确**不包含 Markdown 文档、lockfile、生成资源和测试夹具**；本方案即使超过 500 行也不属于超限代码。若后来要求所有文本（含方案/经验库）≤500 行，必须先修改适用范围并拆分文档，不能把现有代码扫描描述成“所有文件 ≤500 行”。
 
@@ -298,7 +298,7 @@ Fenestra WebView
 | 备份 | 恢复前校验 application id、表、schema 和 `integrity_check`；恢复事务复制 device/app_user/app_setting；路由随后重写心跳并清空会话 | 明确是否恢复 `audit_log`、`instance_heartbeat`、`schema_migration` 和 `assets/`；验证 WAL/读连接、ATTACH、事务失败、pre-restore 失败、恢复中并发请求及磁盘/IO 错误。当前“校验通过 + SQL 事务”不等于完整在线恢复验收 |
 | 更新服务 | 已有 product 推导、状态文件、版本比较和下载入口；`check_now()`/`start_download()` 持有互斥锁执行同步操作；下载名统一 `.pkg`；`apply_downloaded()` 返回 `apply_strategy_not_configured` | 改为不阻塞状态查询的可取消异步状态机；按 NSIS `.exe`/绿色与 macOS `.zip` 正确命名和校验；接入对应 ApplyStrategy、绿色安全解压/数据保护/锁处理/回滚和 relaunch；验证状态文件原子性、并发检查和迟到回调 |
 | Windows 打包 | 已新增 `packaging/windows/devcard2.nsi`、`build_nsis.sh`、`test_nsis_install.ps1`；macOS 用 1.4.7 绿色包作机制负载编译通过（产物约 3.7 MB，含 Exe/服务端/字体/卸载器）。旧 `DevCard.iss` 仍在，绿色 zip 布局和 guard 未完成 | Windows 实机执行静默安装/覆盖/卸载（NSIS-02）；用 2.0 真实负载重编译；补 WebView2 引导、版本资源、绿色 zip 数据排除和更新参数；不能把 1.4.7 编译结果当作 2.0 发布验收 |
-| 架构门禁 | `tools/verify/check_code_size.py` 可运行，2026-12-05 本地扫描 246 个文件、0 超限、单元测试通过；`frontend/eslint.config.js` 已启用 Svelte 5 + TS，`npm ci`/`lint`/`check`/`test` 本地通过（29 个测试），CI 已新增 `frontend-lint`；`windows-build` 已删除失效的 1.x WebView2/Inno/web 打包步骤，`macos-build` 已导出编译数据库；根目录 `.clang-tidy` 已配置。仍缺 CI 首跑记录和 C++ clang-tidy 实际执行；ARCH-01A 仍 FAIL（规模检查未入 CI），01B 为 BLOCKED，01C 仅抽样 | 接入规模检查 CI、首跑前端 lint、执行并接入 clang-tidy、人工职责评审和整改证据；基线为空不代表无上帝函数/类，也不代表历史 10 个大文件已在所有路径完成拆分 |
+| 架构门禁 | `check_code_size.py` 本地扫描 248 文件、0 超限、单元测试通过；前端 ESLint 本地与 CI 均通过；CI 首绿 run 47528156855，包含 `frontend-lint`、`cpp-tidy`、macOS/Windows 构建和 `release-guard`；`.clang-tidy` 以 62 条存量基线 + `tidy_gate.py` 棘轮阻断新增违规。ARCH-01A 仍 FAIL（规模检查未入 CI），01B 已 PASS，01C 仅抽样 | 把 `check_code_size.py` 接入 CI；逐项消耗 62 条 clang-tidy 基线；完成人工职责评审并整改。基线为空/首绿不代表无上帝函数/类，也不代表历史 10 个大文件已在所有路径完成拆分 |
 | 构建与测试 | 已拆分部分 C++ 测试并新增前端/壳代码 | 在确认的提交和干净构建目录执行 macOS/Windows 构建、CTest、前端 check/test/build、Python 发布测试和资源/API 契约测试；本轮未取得这些结果前不得宣称“可运行”或“验收通过” |
 
 接管顺序：先保全和确认归属 → 构建当前工作树并建立真实失败清单 → 按阶段 0/0.5 补齐决策与风险纵切 → 再决定哪些实现保留、修复或重写。不得为了让旧计划中的“阶段 7 删除”变成事实而直接删除尚未核对的新代码。
@@ -767,7 +767,7 @@ docs/evidence/<TEST_RUN_ID>/
 
 ### 6.8 首轮验收清单与当前状态
 
-截至 2026-12-05，1.x 体检基线的 macOS 自动测试结果见 §1.1；对当前未提交 2.0 工作区完成了静态复核、本地代码规模扫描和 NSIS 脚本编译，但**没有完成当前代码的构建、CTest、前端测试或以下 Windows/真机/2.x 更新运行用例**。本表不再全部是 `NOT_RUN`：`NSIS-01` 已按 L0 编译验证记 `PASS`；`NSIS-02`、`ARCH-01C` 记 `BLOCKED`；`ARCH-01A/01B` 因 CI 未接入、lint 不可用记 `FAIL`；其余仍未执行。后续每轮直接更新本表，并在 `docs/evidence/<TEST_RUN_ID>/summary.md` 保留历史，不覆盖旧证据。
+截至 2026-12-05，1.x 体检基线的 macOS 自动测试结果见 §1.1；当前 2.0 工作区已在 PR #1 完成一次 CI 全绿（`frontend-lint`、`cpp-tidy`、macOS/Windows 构建、`release-guard`），但**Windows 实机安装、真机打印和 2.x 更新运行用例仍未执行**。本表不再全部是 `NOT_RUN`：`NSIS-01`、`ARCH-01B` 记 `PASS`；`NSIS-02`、`ARCH-01C` 记 `BLOCKED`；`ARCH-01A` 仍 `FAIL`（规模检查未入 CI）；其余仍未执行。后续每轮直接更新本表，并在 `docs/evidence/<TEST_RUN_ID>/summary.md` 保留历史，不覆盖旧证据。
 
 | ID | 验收内容 | 目标等级 | 执行阶段 | 当前状态 | 证据 |
 | --- | --- | --- | --- | --- | --- |
@@ -799,7 +799,7 @@ docs/evidence/<TEST_RUN_ID>/
 | DATA-03 | 备份合同、WAL/并发恢复、pre-restore/ATTACH/COMMIT/IO 故障、会话/心跳/审计与 `assets/` 行为符合冻结约定；失败不产生混合状态或不可启动数据库 | L1/L2 | 阶段 0/3/6 | NOT_RUN | 需先冻结合同和故障注入方法 |
 | FUNC-01 | API/action 对照表全部有归属；409/force、options、导入报告、Logo、用户/健康等隐藏契约通过 | L1/L2 | 阶段 0/2/3/6 | NOT_RUN | — |
 | ARCH-01A | 所有手写代码/测试/脚本/Svelte ≤500 行；CI 实际调用规模检查，存量不超基线、删除项销账，发布前超限记录清零 | L0 | 阶段 0–7/发布前 | FAIL | 本地 246 文件/0 超限、单元测试通过，但 CI 未调用 `check_code_size.py`；见 `docs/evidence/20261205-nsis-arch/` |
-| ARCH-01B | 前端 ESLint、C++ 复杂度/函数规模及 Python 检查已启用并在 CI 留证，阻断超阈值函数 | L0 | 阶段 0/1/6 | BLOCKED | 本地 `npm ci`/`lint`/`check`/`test` 通过；CI `frontend-lint` 已配置待首跑；`.clang-tidy` 已配置未执行 |
+| ARCH-01B | 前端 ESLint、C++ 复杂度/函数规模及 Python 检查已启用并在 CI 留证，阻断超阈值函数 | L0 | 阶段 0/1/6 | PASS | CI 首绿 run 47528156855：`frontend-lint` + `cpp-tidy`；clang-tidy 62 条存量基线棘轮（`tools/verify/tidy_gate.py`） |
 | ARCH-01C | 人工职责评审覆盖核心路由/服务/DAO/stores/更新模块，无上帝函数/类、无无意义拆分，问题有整改证据 | L1 | 阶段 2–6/发布前 | BLOCKED | 仅抽样；已发现 `update_service.cpp` 持锁同步网络 I/O，覆盖未完成 |
 | DEPS-01 | Fenestra 固定 commit/归档校验生效；干净 CI 不依赖本地未固定工作树，patch 有上游归属 | L0 | 阶段 0/1/6 | NOT_RUN | — |
 | PERF-01 | 固定机器/种子下测量启动、首屏、bootstrap、列表、打印/PDF、包体和内存，达到阶段 0 冻结的中位数/P95 预算或有书面例外 | L1/L2 | 阶段 0/1–6 | NOT_RUN | 先测 1.x，不能编造基线 |

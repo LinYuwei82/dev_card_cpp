@@ -44,14 +44,19 @@
       "blocker": "CI 未调用 check_code_size.py"
     },
     "ARCH-01B": {
-      "status": "BLOCKED",
+      "status": "PASS",
       "local_lint": "PASS: 0 problems",
       "svelte_check": "0 errors, 0 warnings",
       "frontend_tests": "5 files / 29 tests passed",
       "config": "frontend/eslint.config.js",
       "ci_job": ".github/workflows/ci.yml#frontend-lint",
       "cpp_config": ".clang-tidy",
-      "detail": "本地 lint/check/test 与 npm ci 模拟通过；CI 已配置但未首跑，C++ clang-tidy 尚未执行"
+      "cpp_ci_job": ".github/workflows/ci.yml#cpp-tidy",
+      "tidy_baseline_entries": 62,
+      "tidy_gate": "tools/verify/tidy_gate.py",
+      "ci_run": "https://github.com/LinYuwei82/dev_card_cpp/actions/runs/47528156855",
+      "pr": "https://github.com/LinYuwei82/dev_card_cpp/pull/1",
+      "detail": "CI 首跑全绿：frontend-lint、cpp-tidy、macOS/Windows 构建、release-guard。clang-tidy 62 条存量计入基线，新增违规阻断"
     },
     "ARCH-01C": {
       "status": "BLOCKED",

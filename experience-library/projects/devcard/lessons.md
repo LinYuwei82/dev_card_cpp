@@ -130,6 +130,20 @@
 - 判据：同一条 `build_nsis.sh` 可重复产出安装器，SHA256 稳定，负载清单和注册项符合预期。编译通过只算 L0；安装/卸载/静默覆盖仍必须在 Windows 上执行，不能用 macOS 编译结果冒充。
 - 涉及项目：devcard 2.0 / 跨平台 NSIS 打包
 
+## macOS CI 必须显式选择 Xcode 版本
+
+- 现象：同一份 Fenestra 代码在本机 macOS 26 编译通过，GitHub `macos-15` runner 却在 `std::stop_token` 报 `no type named 'stop_token' in namespace 'std'`；加 `-include stop_token` 也无效。
+- 根因：runner 默认 Xcode 16.4 的 libc++ 未暴露 `std::stop_token`，镜像内自带的 Xcode 26.x 才暴露。问题不在 Fenestra 头文件，也不在 C++ 标准参数。
+- 修法：CI 显式遍历 `Xcode_26.3.app` 到 `Xcode_26.0.app`，把 `DEVELOPER_DIR` 写入 `GITHUB_ENV`，并打印 `xcodebuild -version`；不要用 `-include` 或改第三方头掩盖。切换后同时验证 Windows/MSVC 仍通过。
+- 判据：macOS 构建在 CI 全绿，run 日志能看到实际 Xcode 版本；本机通过不能替代 runner 证据。
+
+## 复杂度门禁先建基线棘轮，再逐步清零
+
+- 存量代码一次接入 `clang-tidy` 常会暴露几十条超阈值函数；直接把阈值设为最终值会让 CI 长期红，逼迫团队绕过门禁。
+- 做法：用 `tools/verify/tidy_gate.py` 把当前违规按“文件|检查项|数字归一化消息”计数写入基线，CI 只阻断新增；存量改善时提示销账，基线只能降不能升。
+- 注意：`clang-diagnostic-*` 是配置/编译错误，永远不进基线；配置编译数据库前要先补齐生成头（如 `font_manifest.h`），否则会把环境问题误记成存量。
+- 判据：同一日志复跑基线应为 0 新增；人为追加一条超阈值函数必须失败。
+
 ## 验证结论必须绑定版本、平台与实际测试数
 
 - 症状：报告“重构前全部通过”，但没有记录提交、构建号、测试数量、跳过项和未执行平台；或把 macOS 的结果推广到 Windows。

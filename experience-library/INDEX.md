@@ -2,6 +2,8 @@
 
 | 日期 | 项目 | 问题 | 结论指针 | 仓库文档路径 |
 | --- | --- | --- | --- | --- |
+| 2026-12-05 | devcard 2.0 / CI | macOS runner 默认 Xcode 16.4 不暴露 `std::stop_token`；必须显式切到 Xcode 26 并留版本日志 | [Xcode 条目](projects/devcard/lessons.md#macos-ci-必须显式选择-xcode-版本) | `.github/workflows/ci.yml` · run 47528156855 |
+| 2026-12-05 | devcard 2.0 / CI | clang-tidy 存量违规用基线棘轮先绿后清零；配置/编译错误不得写入基线 | [基线棘轮条目](projects/devcard/lessons.md#复杂度门禁先建基线棘轮再逐步清零) | `tools/verify/tidy_gate.py` · `tidy_baseline.json` · ARCH-01B |
 | 2026-12-05 | devcard 2.0 / NSIS | macOS 交叉编译含中文的 NSIS 脚本必须固定 UTF-8 locale，否则会 `Bad text encoding` 或 `bad_alloc`；编译通过只算 L0 | [NSIS 编码条目](projects/devcard/lessons.md#macos-交叉编译-nsis-必须固定-utf-8-locale) | `packaging/windows/build_nsis.sh` · `devcard2.nsi` · 方案 NSIS-01/02 |
 | 2026-12-05 | devcard 2.0 / SQLite | 备份身份和 SQL 事务不能证明在线恢复安全；先冻结表、会话、心跳、审计和 assets 合同，再做并发与故障注入 | [在线恢复条目](projects/devcard/lessons.md#sqlite-备份身份校验和事务不等于在线恢复安全) | 方案 §2 决定 12、§6.6A、DATA-03 |
 | 2026-12-05 | devcard 2.0 / 多实例 | 1.x/2.0 代际隔离不等于两个 2.0 实例隔离；先选单桌面实例或稳定身份多实例策略，Cookie/WebView/锁/state 才能正确设计 | [同代多实例条目](projects/devcard/lessons.md#代际隔离不等于同代多实例隔离) | 方案 §0.3 第 7–8 项、INST-01/NET-01 |
