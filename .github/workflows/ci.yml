@@ -78,6 +78,43 @@ jobs:
       # 旧 Inno 脚本和 web/fonts 路径已随 1.x 删除，不能继续在这里伪造发布物。
       # 打包接入前，本任务只负责编译与 CTest。
 
+  cpp-tidy:
+    name: C++ 复杂度检查
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 选择 Xcode 26
+        run: |
+          for app in Xcode_26.3.app Xcode_26.2.app Xcode_26.1.app Xcode_26.0.app; do
+            if [ -d "/Applications/$app" ]; then
+              echo "DEVELOPER_DIR=/Applications/$app/Contents/Developer" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+          xcodebuild -version
+
+      - name: 准备 clang-tidy
+        run: |
+          if ! command -v clang-tidy >/dev/null 2>&1; then
+            brew install llvm
+            echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: 配置（生成编译数据库）
+        run: cmake --preset macos-release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+
+      - name: 运行 clang-tidy
+        run: |
+          export PATH="$(brew --prefix llvm)/bin:$PATH"
+          files=$(git ls-files 'core/*.cpp' 'server/*.cpp' 'shell/fenestra/*.cpp' 'tests/*.cpp')
+          if [ -z "$files" ]; then
+            echo "没有 C++ 文件"
+            exit 0
+          fi
+          clang-tidy -p build/release --quiet $files
+
   macos-build:
     name: macOS 构建
     runs-on: macos-15
