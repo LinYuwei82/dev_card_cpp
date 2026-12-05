@@ -94,6 +94,8 @@ jobs:
           xcodebuild -version
           echo | /usr/bin/c++ -std=c++23 -dM -E -x c++ - | grep -E "_LIBCPP_STD_VER|_LIBCPP_HAS_THREADS|_LIBCPP_HAS_NO_THREADS" || true
           echo '#include <stop_token>' | /usr/bin/c++ -std=c++23 -fsyntax-only -x c++ - && echo STOP_TOKEN_OK || echo STOP_TOKEN_MISSING
+          ls -l /opt/homebrew/include/stop_token 2>/dev/null || echo NO_HOMEBREW_STOP_TOKEN
+          echo '#include <stop_token>' | /usr/bin/c++ -std=c++23 -I/opt/homebrew/include -fsyntax-only -x c++ - && echo STOP_TOKEN_OK_WITH_I || echo STOP_TOKEN_FAIL_WITH_I
 
       - name: 构建
         run: cmake --build build/release --parallel
