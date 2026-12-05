@@ -13,7 +13,7 @@
 | NSIS 脚本编译（L0） | PASS | `packaging/windows/devcard2.nsi` 在 macOS 编译成功，产物 3,846,455 字节，SHA256 `d1bfbecbeb350e04b3502d8e3d552139911419458ca9db1b11ee15427a592382` |
 | 安装器结构 | PASS（静态） | 日志确认写入 `DevCard.exe`、`devcard-server.exe`、`VERSION.txt`、`fonts/*.ttf` 和 `uninstall.exe`；注册项为 `HKCU\...\Uninstall\DevCard2.YuweiLin`，DisplayName 为 `DevCard 2` |
 | Windows 安装/卸载/静默覆盖（L2） | BLOCKED | 本机为 macOS 且无 Wine；未伪造执行结果。Windows 执行脚本已就绪：`packaging/windows/test_nsis_install.ps1` |
-| ARCH-01A 行数/CI | FAIL | 本地扫描 246 文件、0 超限、0 错误，单元测试 7/7 通过；但 CI 未调用 `check_code_size.py`，不满足“CI 实际生效” |
+| ARCH-01A 行数/CI | PASS | CI `code-size` 任务首跑通过（run 47529592588）：248 文件、0 超限、0 错误，7 个单元测试通过；基线 0 项 |
 | ARCH-01B 复杂度 | PASS | 本地 lint/check/test 通过；CI `frontend-lint`、`cpp-tidy` 首跑全绿（run 47528156855）。clang-tidy 采用 62 条存量基线棘轮，新增超阈值函数直接阻断 |
 | ARCH-01C 人工职责评审 | BLOCKED | 只做了抽样：最大源文件 485 行；`shell/fenestra/update_service.cpp` 仍在持锁期间做同步网络 I/O。覆盖面和整改未完成 |
 
@@ -56,11 +56,12 @@ macOS 上 locale 不是 UTF-8 时，`makensis` 会把中文源文件判为 `Bad 
 ### ARCH-01A
 
 ```text
-OK: 扫描 246 个文件，0 个超过 500 行，基线 0 项，错误 0 个
+OK: 扫描 248 个文件，0 个超过 500 行，基线 0 项，错误 0 个
 ```
 
-- `tools/verify/test_code_size.py`：单元测试全部通过。
-- 阻断点：`.github/workflows` 中未出现 `check_code_size`，CI 未执行该门禁。
+- `tools/verify/test_code_size.py`：7 个单元测试全部通过。
+- CI 新增 `code-size` 任务（`check_code_size.py` + 单元测试），run `47529592588` 首跑绿。
+- 发布前仍应使用 `--require-zero` 复核基线是否清零；当前基线本身为 0 项。
 
 ### ARCH-01B
 
@@ -116,5 +117,5 @@ npm test       → 5 files / 29 tests passed
 
 1. 在 Windows VM 运行 `test_nsis_install.ps1`，至少覆盖同版本静默覆盖；有 2.0.0 与 2.0.1 两个包时补版本升级覆盖。
 2. 用 2.0 真实 win64 负载重编译安装器，替换 1.4.7 机制测试负载。
-3. 把 `check_code_size.py` 接入 CI 关闭 ARCH-01A；ARCH-01C 按 62 条 clang-tidy 基线逐项整改并更新基线。
+3. ARCH-01A 已关闭；ARCH-01C 按 62 条 clang-tidy 基线逐项整改并更新基线。
 4. 并行会话完成提交/回退后，再跑全量构建与 CTest。

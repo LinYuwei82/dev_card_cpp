@@ -298,7 +298,7 @@ Fenestra WebView
 | 备份 | 恢复前校验 application id、表、schema 和 `integrity_check`；恢复事务复制 device/app_user/app_setting；路由随后重写心跳并清空会话 | 明确是否恢复 `audit_log`、`instance_heartbeat`、`schema_migration` 和 `assets/`；验证 WAL/读连接、ATTACH、事务失败、pre-restore 失败、恢复中并发请求及磁盘/IO 错误。当前“校验通过 + SQL 事务”不等于完整在线恢复验收 |
 | 更新服务 | 已有 product 推导、状态文件、版本比较和下载入口；`check_now()`/`start_download()` 持有互斥锁执行同步操作；下载名统一 `.pkg`；`apply_downloaded()` 返回 `apply_strategy_not_configured` | 改为不阻塞状态查询的可取消异步状态机；按 NSIS `.exe`/绿色与 macOS `.zip` 正确命名和校验；接入对应 ApplyStrategy、绿色安全解压/数据保护/锁处理/回滚和 relaunch；验证状态文件原子性、并发检查和迟到回调 |
 | Windows 打包 | 已新增 `packaging/windows/devcard2.nsi`、`build_nsis.sh`、`test_nsis_install.ps1`；macOS 用 1.4.7 绿色包作机制负载编译通过（产物约 3.7 MB，含 Exe/服务端/字体/卸载器）。旧 `DevCard.iss` 仍在，绿色 zip 布局和 guard 未完成 | Windows 实机执行静默安装/覆盖/卸载（NSIS-02）；用 2.0 真实负载重编译；补 WebView2 引导、版本资源、绿色 zip 数据排除和更新参数；不能把 1.4.7 编译结果当作 2.0 发布验收 |
-| 架构门禁 | `check_code_size.py` 本地扫描 248 文件、0 超限、单元测试通过；前端 ESLint 本地与 CI 均通过；CI 首绿 run 47528156855，包含 `frontend-lint`、`cpp-tidy`、macOS/Windows 构建和 `release-guard`；`.clang-tidy` 以 62 条存量基线 + `tidy_gate.py` 棘轮阻断新增违规。ARCH-01A 仍 FAIL（规模检查未入 CI），01B 已 PASS，01C 仅抽样 | 把 `check_code_size.py` 接入 CI；逐项消耗 62 条 clang-tidy 基线；完成人工职责评审并整改。基线为空/首绿不代表无上帝函数/类，也不代表历史 10 个大文件已在所有路径完成拆分 |
+| 架构门禁 | `check_code_size.py` 已接入 CI（`code-size`）：248 文件/0 超限/基线 0 项、7 个单元测试通过；前端 ESLint 与 `cpp-tidy` 首绿；CI run 47529592588 六个任务全绿；`.clang-tidy` 以 62 条存量基线 + `tidy_gate.py` 棘轮阻断新增违规。ARCH-01A/01B 已 PASS，01C 仅抽样 | 逐项消耗 62 条 clang-tidy 基线并完成人工职责评审；发布前用 `--require-zero` 复核规模基线；首绿不代表无上帝函数/类，也不代表历史 10 个大文件已在所有路径完成拆分 |
 | 构建与测试 | 已拆分部分 C++ 测试并新增前端/壳代码 | 在确认的提交和干净构建目录执行 macOS/Windows 构建、CTest、前端 check/test/build、Python 发布测试和资源/API 契约测试；本轮未取得这些结果前不得宣称“可运行”或“验收通过” |
 
 接管顺序：先保全和确认归属 → 构建当前工作树并建立真实失败清单 → 按阶段 0/0.5 补齐决策与风险纵切 → 再决定哪些实现保留、修复或重写。不得为了让旧计划中的“阶段 7 删除”变成事实而直接删除尚未核对的新代码。
@@ -767,7 +767,7 @@ docs/evidence/<TEST_RUN_ID>/
 
 ### 6.8 首轮验收清单与当前状态
 
-截至 2026-12-05，1.x 体检基线的 macOS 自动测试结果见 §1.1；当前 2.0 工作区已在 PR #1 完成一次 CI 全绿（`frontend-lint`、`cpp-tidy`、macOS/Windows 构建、`release-guard`），但**Windows 实机安装、真机打印和 2.x 更新运行用例仍未执行**。本表不再全部是 `NOT_RUN`：`NSIS-01`、`ARCH-01B` 记 `PASS`；`NSIS-02`、`ARCH-01C` 记 `BLOCKED`；`ARCH-01A` 仍 `FAIL`（规模检查未入 CI）；其余仍未执行。后续每轮直接更新本表，并在 `docs/evidence/<TEST_RUN_ID>/summary.md` 保留历史，不覆盖旧证据。
+截至 2026-12-05，1.x 体检基线的 macOS 自动测试结果见 §1.1；当前 2.0 工作区已在 PR #1 完成一次 CI 全绿（`code-size`、`frontend-lint`、`cpp-tidy`、macOS/Windows 构建、`release-guard`），但**Windows 实机安装、真机打印和 2.x 更新运行用例仍未执行**。本表不再全部是 `NOT_RUN`：`NSIS-01`、`ARCH-01A`、`ARCH-01B` 记 `PASS`；`NSIS-02`、`ARCH-01C` 记 `BLOCKED`；其余仍未执行。后续每轮直接更新本表，并在 `docs/evidence/<TEST_RUN_ID>/summary.md` 保留历史，不覆盖旧证据。
 
 | ID | 验收内容 | 目标等级 | 执行阶段 | 当前状态 | 证据 |
 | --- | --- | --- | --- | --- | --- |
@@ -798,7 +798,7 @@ docs/evidence/<TEST_RUN_ID>/
 | DATA-02 | 手动复制的 1.x 备份在覆盖当前库前被 application id/schema 校验拒绝，2.x 数据不变 | L1/L2 | 阶段 3/6 | NOT_RUN | — |
 | DATA-03 | 备份合同、WAL/并发恢复、pre-restore/ATTACH/COMMIT/IO 故障、会话/心跳/审计与 `assets/` 行为符合冻结约定；失败不产生混合状态或不可启动数据库 | L1/L2 | 阶段 0/3/6 | NOT_RUN | 需先冻结合同和故障注入方法 |
 | FUNC-01 | API/action 对照表全部有归属；409/force、options、导入报告、Logo、用户/健康等隐藏契约通过 | L1/L2 | 阶段 0/2/3/6 | NOT_RUN | — |
-| ARCH-01A | 所有手写代码/测试/脚本/Svelte ≤500 行；CI 实际调用规模检查，存量不超基线、删除项销账，发布前超限记录清零 | L0 | 阶段 0–7/发布前 | FAIL | 本地 246 文件/0 超限、单元测试通过，但 CI 未调用 `check_code_size.py`；见 `docs/evidence/20261205-nsis-arch/` |
+| ARCH-01A | 所有手写代码/测试/脚本/Svelte ≤500 行；CI 实际调用规模检查，存量不超基线、删除项销账，发布前超限记录清零 | L0 | 阶段 0–7/发布前 | PASS | CI `code-size` 首绿 run 47529592588：248 文件/0 超限/0 错误，7 个单元测试通过，基线 0 项 |
 | ARCH-01B | 前端 ESLint、C++ 复杂度/函数规模及 Python 检查已启用并在 CI 留证，阻断超阈值函数 | L0 | 阶段 0/1/6 | PASS | CI 首绿 run 47528156855：`frontend-lint` + `cpp-tidy`；clang-tidy 62 条存量基线棘轮（`tools/verify/tidy_gate.py`） |
 | ARCH-01C | 人工职责评审覆盖核心路由/服务/DAO/stores/更新模块，无上帝函数/类、无无意义拆分，问题有整改证据 | L1 | 阶段 2–6/发布前 | BLOCKED | 仅抽样；已发现 `update_service.cpp` 持锁同步网络 I/O，覆盖未完成 |
 | DEPS-01 | Fenestra 固定 commit/归档校验生效；干净 CI 不依赖本地未固定工作树，patch 有上游归属 | L0 | 阶段 0/1/6 | NOT_RUN | — |

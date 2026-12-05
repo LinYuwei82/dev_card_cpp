@@ -38,10 +38,12 @@
   },
   "arch": {
     "ARCH-01A": {
-      "status": "FAIL",
-      "local_scan": "246 files, 0 over 500 lines, 0 errors",
+      "status": "PASS",
+      "local_scan": "248 files, 0 over 500 lines, 0 errors",
       "unit_tests": "7/7 passed",
-      "blocker": "CI 未调用 check_code_size.py"
+      "ci_job": ".github/workflows/ci.yml#code-size",
+      "ci_run": "https://github.com/LinYuwei82/dev_card_cpp/actions/runs/47529592588",
+      "baseline_entries": 0
     },
     "ARCH-01B": {
       "status": "PASS",
