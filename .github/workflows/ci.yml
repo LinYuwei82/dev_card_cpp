@@ -85,17 +85,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # macos-15 默认 Xcode 16.4 的 libc++ 不暴露 std::stop_token；
+      # 镜像内自带 Xcode 26.x，显式切换，避免依赖默认工具链。
+      - name: 选择 Xcode 26
+        run: |
+          for app in Xcode_26.3.app Xcode_26.2.app Xcode_26.1.app Xcode_26.0.app; do
+            if [ -d "/Applications/$app" ]; then
+              echo "DEVELOPER_DIR=/Applications/$app/Contents/Developer" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+          xcodebuild -version
+
       - name: 配置
         run: cmake --preset macos-release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-
-      # 临时诊断：确认 runner 的 libc++ 是否暴露 std::stop_token。
-      - name: 诊断 libc++ stop_token
-        run: |
-          xcodebuild -version
-          ls /Applications | grep -i '^Xcode' || true
-          printf '#include <stop_token>\nint main(){std::stop_token t;}\n' | /usr/bin/c++ -std=c++23 -fsyntax-only -x c++ - && echo TYPE_OK || echo TYPE_FAIL
-          printf '#include <stop_token>\nint main(){std::stop_token t;}\n' | /usr/bin/c++ -std=c++23 -arch arm64 -fsyntax-only -x c++ - && echo TYPE_OK_ARCH || echo TYPE_FAIL_ARCH
-          echo | /usr/bin/c++ -std=c++23 -arch arm64 -dM -E -x c++ - | grep -E "_LIBCPP_STD_VER|_LIBCPP_HAS_THREADS|_LIBCPP_HAS_NO_THREADS" || true
 
       - name: 构建
         run: cmake --build build/release --parallel
