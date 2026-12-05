@@ -14,6 +14,9 @@ Checks: >
 WarningsAsErrors: '*'
 FormatStyle: none
 
+# 只检查自有代码；third_party/3rdparty 的模板头不参与复杂度门禁。
+HeaderFilterRegex: '^.*/(core|server|shell|tests|modules)/'
+
 CheckOptions:
   - key: readability-function-size.LineThreshold
     value: '120'
