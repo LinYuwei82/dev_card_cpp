@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "limit": 500,
+  "description": "存量超限文件只允许减少；remove 项随旧实现删除，split 项在触碰对应域时拆分，发布前必须清零。行数为物理行数（splitlines，含空行和注释）。",
+  "files": {}
+}

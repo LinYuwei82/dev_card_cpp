@@ -9,7 +9,9 @@
 #include "backend/sqlite_conn.h"
 #include "devcard/db.h"
 #include "devcard/error.h"
+#include "devcard/migrations.h"
 #include "devcard/paths.h"
+#include "devcard/product_identity.h"
 
 namespace devcard {
 namespace {
@@ -47,14 +49,28 @@ void SqliteBackupDao::vacuum_into(Db& db, const std::string& target_utf8) const 
 void SqliteBackupDao::verify_backup_file(const std::filesystem::path& file) const {
   SqlitePtr raw = open_readonly(file);
   SqliteConn conn(raw.get());
+  Stmt identity(conn, "PRAGMA application_id");
+  const auto application_id = identity.step() ? identity.i64(0) : 0;
+  if (application_id != product::kDatabaseApplicationId) {
+    throw AppError("backup_identity",
+                   "备份不是 DevCard 2.x 数据（application_id=" +
+                       std::to_string(application_id) +
+                       "）；已拒绝恢复，当前数据库未改变");
+  }
   for (const char* table :
        {"device", "app_user", "app_setting", "schema_migration"}) {
     if (!conn.table_exists(table)) {
       throw AppError("bad_backup", "备份缺少表 " + std::string(table));
     }
   }
-  Stmt stmt(conn, "PRAGMA integrity_check");
-  const std::string result = stmt.step() ? stmt.text(0) : std::string();
+  Stmt version(conn, "PRAGMA user_version");
+  const auto schema = version.step() ? static_cast<int>(version.i64(0)) : 0;
+  if (schema < product::kMinimumBackupSchema || schema > target_schema_version()) {
+    throw AppError("backup_schema",
+                   "备份 schema 版本不受支持: " + std::to_string(schema));
+  }
+  Stmt integrity(conn, "PRAGMA integrity_check");
+  const std::string result = integrity.step() ? integrity.text(0) : std::string();
   if (result != "ok") {
     throw AppError("bad_backup", "备份完整性检查失败: " + result);
   }

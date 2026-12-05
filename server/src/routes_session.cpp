@@ -39,8 +39,8 @@ void register_session_routes(ServerState& state, std::int64_t schema,
   state.server.Post("/api/session/local",
                     [&state](const httplib::Request& request,
                              httplib::Response& response) {
-                      if (!is_loopback(request.remote_addr)) {
-                        throw AppError("forbidden", "本地会话只能从本机建立");
+                      if (state.network || !is_loopback(request.remote_addr)) {
+                        throw AppError("forbidden", "本地会话只能在桌面模式从本机建立");
                       }
                       const json body = parse_body(request.body);
                       const std::string token = body.value("token", "");
@@ -53,8 +53,15 @@ void register_session_routes(ServerState& state, std::int64_t schema,
                                        "没有可用账号，请执行 --set-password <用户名>");
                       }
                       const User user = state.users->get(name);
-                      set_session_cookie(response, create_session(state, name));
-                      set_json(response, json{{"user", user_json(user)}});
+                      // 随机令牌只注入桌面 HTML；网络模式不下发。该标记只
+                      // 存在当前进程内存，不修改数据库中的密码策略。
+                      const bool desktop_local =
+                          !state.network && is_loopback(request.remote_addr);
+                      set_session_cookie(
+                          response, create_session(state, name, desktop_local));
+                      auto view = user_json(user);
+                      if (desktop_local) view["must_change_password"] = false;
+                      set_json(response, json{{"user", view}});
                     });
   state.server.Post("/api/session/login",
                     [&state](const httplib::Request& request,
@@ -121,7 +128,11 @@ void register_session_routes(ServerState& state, std::int64_t schema,
                                          const httplib::Request& request,
                                          httplib::Response& response) {
     const User user = current_user(state, request);
-    set_json(response, json{{"user", user_json(user)},
+    auto user_view = user_json(user);
+    if (is_desktop_local_session(state, request)) {
+      user_view["must_change_password"] = false;
+    }
+    set_json(response, json{{"user", user_view},
                             {"version", version},
                             {"schema_version", schema},
                             {"data_dir", path_to_utf8(state.data_dir)},

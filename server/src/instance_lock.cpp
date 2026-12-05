@@ -3,6 +3,7 @@
 #include <string>
 
 #include "devcard/db.h"
+#include "devcard/product_identity.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -15,7 +16,7 @@
 namespace devcard {
 namespace {
 
-constexpr const char* kLockFileName = "devcard.lock";
+const std::string kLockFileName{product::kInstanceLockName};
 
 std::string path_text(const std::filesystem::path& path) {
 #ifdef _WIN32
@@ -234,7 +235,7 @@ bool InstanceGuard::claim_database(const std::filesystem::path& db_file,
   const unsigned long long index =
       (static_cast<unsigned long long>(info.nFileIndexHigh) << 32) |
       info.nFileIndexLow;
-  const std::wstring name = L"Local\\DevCard-Db-" +
+  const std::wstring name = L"Local\\DevCard2-Db-" +
                             std::to_wstring(info.dwVolumeSerialNumber) + L"-" +
                             std::to_wstring(index);
   HANDLE mutex = CreateMutexW(nullptr, FALSE, name.c_str());

@@ -168,7 +168,8 @@ dev_card_cpp/
 ├── packaging/windows/        # DevCard.iss（Inno Setup 安装包）、test_webview2_clean_vm.ps1（干净机安装验证）
 ├── tests/                    # ctest 7 条 + fixture
 ├── 3rdparty/ third_party/    # SQLite amalgamation / 内嵌第三方依赖；3rdparty/fonts/ 存原始 Noto Sans SC
-├── docs/                     # 技术文档、用户手册、样张
+├── docs/                     # 技术文档、用户手册、样张与验收证据
+├── experience-library/       # 项目内长期经验库：索引、六段式教训、脱敏扫描与 hooks
 ├── dist/                     # 本地打包产物与清单（已 gitignore）
 └── build/                    # 构建产物（已 gitignore；release/ 与 windows/）
 ```
@@ -183,6 +184,8 @@ dev_card_cpp/
 |---|---|---|
 | [docs/改造技术方案.md](docs/改造技术方案.md) | 去 Qt 的目标架构、DAO 与迁移、UI/图标重设计、构建打包、分阶段路径、风险与工作量、Win7/8 可行性结论与决策清单 | 历史归档 + 现行做法速查（构建/打包/发布以本文 §0 与 README §2 为准） |
 | [docs/部署文档.md](docs/部署文档.md) | Windows 安装/绿色版、端口与防火墙、数据目录与备份、升级、错误码、限流、发布 checklist | 现行 |
+| [docs/重构方案-Fenestra-Svelte-Vite.md](docs/重构方案-Fenestra-Svelte-Vite.md) | v2.1：独立新仓、空库重写；先做 Fenestra 打印/绿色更新探针，再资源纵切与业务迁移；macOS arm64 + Windows NSIS/绿色版；含身份隔离、25 项验收及单文件 ≤500 行/禁止上帝函数类门禁 | 待评审 |
+| [experience-library/README.md](experience-library/README.md) | 长期经验库使用规则、目录结构、脱敏要求与钩子启用方式；[经验索引](experience-library/INDEX.md) | 现行 |
 | [docs/用户手册/用户手册.md](docs/用户手册/用户手册.md) | 面向使用者的操作说明与更新机制 | 现行 |
 | [docs/M4-卡片打印样张-17条-2页.pdf](docs/M4-卡片打印样张-17条-2页.pdf) | 17 条实测数据导出的完整 2 页 A4 卡片样张 | 实测样张 |
 

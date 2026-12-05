@@ -10,15 +10,11 @@ namespace devcard {
 
 std::filesystem::path default_data_dir();
 
-// 安装形态：Inno 安装版（程序目录有 unins000.exe，或位于
-// %LOCALAPPDATA%\Programs\DevCard）返回 true；绿色版返回 false。
-bool is_installed_layout();
-
 // 可执行文件所在目录：配置文件、随包字体都相对它解析，不依赖当前工作目录。
 std::filesystem::path executable_dir();
 
-// 随包分发的子集字体目录（web/fonts 在打包时复制到 app 的 Resources/fonts；
-// Windows 绿色版放在 exe 旁的 fonts/）。可用 DEVCARD_FONT_DIR 覆盖。
+// 随包分发的子集字体目录（frontend/public/fonts 在打包时复制到 Resources/fonts；
+// Windows 放在 exe 旁 fonts/）。可用 DEVCARD2_FONT_DIR 覆盖。
 std::filesystem::path default_font_dir();
 
 // 登录与改密的失败限流。只管这两条接口，不做全局限流：
@@ -33,7 +29,9 @@ struct RateLimitOptions {
 struct ServerOptions {
   std::filesystem::path data_dir;
   std::string host = "127.0.0.1";
-  int port = 18080;
+  // 桌面本地模式默认 0：绑定回环后由 httplib 回读实际端口并交给 WebView。
+  // 网络版仍由 CLI/配置给出固定端口（默认 18080）。
+  int port = 0;
   // --server 网络模式：允许内网来源、不注入本地自动登录令牌、
   // Host 白名单加入本机私有 IP 与 allowed_hosts。
   bool network = false;
@@ -42,6 +40,9 @@ struct ServerOptions {
   // 开发态前端目录：非空时不使用编译期内嵌资源，每次请求直读磁盘。
   // 改页面/样式/脚本后刷新即可生效，不必重新 cmake --build。
   std::filesystem::path web_dir;
+  // 桌面壳传入固定版本的 Fenestra IPC 客户端；非空时注入 index 并提供
+  // /fns-ipc.js。服务端本身不依赖 Fenestra 头文件。
+  std::string desktop_ipc_client_js;
 };
 
 class ServerHandle {

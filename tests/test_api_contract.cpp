@@ -10,7 +10,7 @@
 //   3. 前端 JS（app.js + js/*.js）里的每个 /api/ 字面量都能对上服务端路由表：
 //      「前端调了不存在的接口」这类回归只能靠比对拦住。
 //
-// 与 test_web_assets.cpp 同一套起服务方式：进程内 ServerHandle + httplib::Client。
+// 与 frontend_http_test.cpp 同一套起服务方式：进程内 ServerHandle + httplib::Client。
 // 会按顺序执行（登录 → 改密 → CRUD → 探测），各段之间有状态依赖，不要并行化。
 
 #include <atomic>
@@ -58,9 +58,9 @@ int checks = 0;
 void set_font_dir_env() {
   // 测试二进制旁边没有随包字体，不指到源码 web/fonts 会直接中止启动。
 #ifdef _WIN32
-  _putenv_s("DEVCARD_FONT_DIR", DEVCARD_WEB_FONTS_DIR);
+  _putenv_s("DEVCARD2_FONT_DIR", DEVCARD_WEB_FONTS_DIR);
 #else
-  setenv("DEVCARD_FONT_DIR", DEVCARD_WEB_FONTS_DIR, 1);
+  setenv("DEVCARD2_FONT_DIR", DEVCARD_WEB_FONTS_DIR, 1);
 #endif
 }
 
@@ -252,7 +252,7 @@ int main() {
       CHECK(body["user"].value("must_change_password", false) == true);
       CHECK(body["user"].value("role", "") == "admin");
       const std::string set_cookie = login->get_header_value("Set-Cookie");
-      const std::size_t sid = set_cookie.find("sid=");
+      const std::size_t sid = set_cookie.find("devcard2_sid=");
       CHECK(sid != std::string::npos);
       if (sid != std::string::npos) {
         cookie = set_cookie.substr(sid);
@@ -418,38 +418,36 @@ int main() {
     }
   }
 
-  // ===== 5. 前端 JS（app.js + js/*.js）的 /api/ 字面量 ⊆ 服务端路由表 =====
+  // ===== 5. Svelte/TS 前端的 /api/ 字面量 ⊆ 服务端路由表 =====
   {
     std::string source;
-    auto append_js = [&source](const fs::path& path) {
-      std::ifstream in(path, std::ios::binary);
-      if (!in) return false;
+    std::error_code scan_error;
+    const fs::path web_root(DEVCARD_WEB_SOURCE_DIR);
+    for (const auto& entry : fs::recursive_directory_iterator(web_root, scan_error)) {
+      if (!entry.is_regular_file()) continue;
+      const auto extension = entry.path().extension();
+      if (extension != ".ts" && extension != ".svelte") continue;
+      std::ifstream in(entry.path(), std::ios::binary);
       source.append((std::istreambuf_iterator<char>(in)),
                     std::istreambuf_iterator<char>());
-      return true;
-    };
-    const fs::path web_root(DEVCARD_WEB_SOURCE_DIR);
-    CHECK(append_js(web_root / "app.js"));
-    std::error_code dir_error;
-    for (const auto& entry : fs::directory_iterator(web_root / "js", dir_error)) {
-      if (entry.is_regular_file() && entry.path().extension() == ".js") {
-        CHECK(append_js(entry.path()));
-      }
     }
     CHECK(!source.empty());
     if (!source.empty()) {
-      static const std::regex kPattern("/api/[A-Za-z0-9_\\-/]+");
+      // 只匹配引号内的绝对 URL，避免把 import '../api/client' 当成端点。
+      static const std::regex kPattern(
+          "[\"'`](/api/[A-Za-z0-9_\\-/]+)[\"'`]");
       std::set<std::string> literals;
       for (std::sregex_iterator it = std::sregex_iterator(source.begin(),
                                                           source.end(),
                                                           kPattern);
            it != std::sregex_iterator(); ++it) {
-        std::string path = it->str();
+        std::string path = (*it)[1].str();
         while (!path.empty() && path.back() == '/') path.pop_back();
         if (!path.empty()) literals.insert(path);
       }
-      // 正则没工作的话后面全部假绿，先守住数量级。
-      CHECK(literals.size() >= 20);
+      // 端点集中在 api/devices.ts 与少量 store；数量守卫按 2.x 实际结构设置，
+      // 防止扫描目录写错或正则失效后假绿。
+      CHECK(literals.size() >= 15);
 
       std::set<std::string> table;
       for (const RouteProbe& probe : kRoutes) table.insert(probe.path);

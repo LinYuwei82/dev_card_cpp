@@ -39,6 +39,9 @@ struct RateLimitEntry {
 struct Session {
   std::string user;
   std::int64_t last_seen_epoch;  // Unix epoch 秒，方便 JSON 持久化
+  // 仅由桌面进程注入的随机 local token 建立。持久化时保持 false：
+  // 重启后必须重新走 /api/session/local，不能沿用普通会话获得本地豁免。
+  bool desktop_local = false;
 };
 
 struct ServerState {
@@ -55,6 +58,7 @@ struct ServerState {
   std::map<std::string, std::string> fonts;
   FontCoverage coverage;
   std::string local_token;
+  std::string desktop_ipc_client_js;
   bool seeded = false;
   // 库内心跳（多实例第 3 层）：启动时抢占一行，运行期定时刷新。
   std::string instance_id;

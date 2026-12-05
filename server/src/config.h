@@ -13,6 +13,7 @@ struct CliOverrides {
   std::optional<std::string> data_dir;
   std::optional<std::string> listen;
   std::optional<int> port;
+  std::optional<std::string> distribution;
   bool allow_any = false;
 };
 
@@ -26,8 +27,11 @@ struct ServerConfig {
   std::string data_dir_source;
   std::string listen;
   std::string listen_source;
-  int port = 18080;
+  // resolve_config 按形态给默认值：本地桌面 0（动态），网络版 18080。
+  int port = 0;
   std::string port_source;
+  std::string distribution = "dev";
+  std::string distribution_source = "默认开发形态";
   bool allow_any = false;
   std::vector<std::string> allowed_hosts;
   // 登录/改密失败限流：默认开启。内存实现，重启清零（不写库，避免
@@ -43,7 +47,7 @@ struct ServerConfig {
 // 配置文件未知键直接报错（code=bad_config），不静默忽略。
 // 数据目录的「形态默认」保留为 default_data_dir()，不在此处锁死
 // %ProgramData% 或 %LOCALAPPDATA%（安装形态待拍板）。
-ServerConfig resolve_config(const CliOverrides& cli);
+ServerConfig resolve_config(const CliOverrides& cli, bool network_mode = true);
 
 // --server 模式未显式指定监听地址时自动选一块私有 IPv4：
 // 恰好一块则返回它；零块或多块抛 AppError("bad_listen") 并列出候选。

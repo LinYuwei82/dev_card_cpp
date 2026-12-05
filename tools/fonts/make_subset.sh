@@ -1,11 +1,11 @@
 #!/bin/bash
-# 从 3rdparty/fonts/noto-sans-sc/NotoSansSC-VF.ttf 生成 web/fonts/ 下的子集字体。
+# 从 3rdparty/fonts/noto-sans-sc/NotoSansSC-VF.ttf 生成 frontend/public/fonts/ 下的子集字体。
 #
 # 为什么需要这个脚本：上游只发布变量字体，没有单独的 Regular/Bold 静态 TTF。
 # 子集产物要能重算，参数写死在这里，不要手工敲 pyftsubset。
 #
 # 用法：
-#   tools/fonts/make_subset.sh            # 重新生成子集（覆盖 web/fonts/*.ttf）
+#   tools/fonts/make_subset.sh            # 重新生成子集（覆盖 frontend/public/fonts/*.ttf）
 #   tools/fonts/make_subset.sh --verify   # 只校验现有子集的体积与 SHA256
 #
 # 依赖：fontTools（含 pyftsubset 与 varLib.instancer）
@@ -20,7 +20,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SRC="$REPO_ROOT/3rdparty/fonts/noto-sans-sc/NotoSansSC-VF.ttf"
-OUT_DIR="$REPO_ROOT/web/fonts"
+OUT_DIR="$REPO_ROOT/frontend/public/fonts"
 PROV="$REPO_ROOT/3rdparty/fonts/noto-sans-sc/SOURCE.txt"
 
 fail() {

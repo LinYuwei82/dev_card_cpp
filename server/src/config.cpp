@@ -10,7 +10,10 @@
 
 #include "devcard/error.h"
 #include "devcard/paths.h"
+#include "devcard/product_identity.h"
 #include "devcard/server.h"
+#include "distribution.h"
+#include "runtime_env.h"
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -30,25 +33,11 @@ namespace {
 
 using nlohmann::json;
 
-constexpr const char* kConfigFileName = "devcard-server.json";
 constexpr const char* kDefaultListenSource = "自动选择私有网卡";
 constexpr int kDefaultPort = 18080;
 
-std::optional<std::string> env_value(const char* name) {
-#ifdef _WIN32
-  char* buffer = nullptr;
-  std::size_t length = 0;
-  if (_dupenv_s(&buffer, &length, name) == 0 && buffer) {
-    std::string value(buffer);
-    std::free(buffer);
-    if (!value.empty()) return value;
-  }
-  return std::nullopt;
-#else
-  const char* value = std::getenv(name);
-  if (value && *value) return std::string(value);
-  return std::nullopt;
-#endif
+std::string env_source(const char* suffix) {
+  return std::string("环境变量 DEVCARD2_") + suffix;
 }
 
 std::filesystem::path resolve_relative(const std::filesystem::path& base,
@@ -274,18 +263,24 @@ std::string local_host_name() {
 #endif
 }
 
-ServerConfig resolve_config(const CliOverrides& cli) {
+ServerConfig resolve_config(const CliOverrides& cli, bool network_mode) {
   const std::filesystem::path exe = executable_dir();
   ServerConfig config;
+  const auto distribution = cli.distribution
+                                ? parse_distribution(*cli.distribution)
+                                : detect_distribution();
+  config.distribution = distribution.id;
+  config.distribution_source = cli.distribution ? "命令行 --distribution"
+                                                : "DEVCARD2_DISTRIBUTION/打包形态";
 
-  config.config_file = exe / kConfigFileName;
+  config.config_file = exe / std::string(product::kConfigFileName);
   config.config_source = "exe 同目录默认";
   if (cli.config) {
     config.config_file = *cli.config;
     config.config_source = "命令行 --config";
-  } else if (const auto env = env_value("DEVCARD_CONFIG")) {
+  } else if (const auto env = runtime_env("CONFIG")) {
     config.config_file = *env;
-    config.config_source = "环境变量 DEVCARD_CONFIG";
+    config.config_source = env_source("CONFIG");
   }
   config.config_file = resolve_relative(exe, config.config_file);
 
@@ -304,28 +299,26 @@ ServerConfig resolve_config(const CliOverrides& cli) {
   if (cli.data_dir) {
     config.data_dir = *cli.data_dir;
     config.data_dir_source = "命令行 --data-dir";
-  } else if (const auto env = env_value("DEVCARD_DATA_DIR")) {
+  } else if (const auto env = runtime_env("DATA_DIR")) {
     config.data_dir = *env;
-    config.data_dir_source = "环境变量 DEVCARD_DATA_DIR";
+    config.data_dir_source = env_source("DATA_DIR");
   } else if (file.data_dir) {
     // 配置文件是 UTF-8：这里必须按 UTF-8 还原，否则 ACP 机器上 emoji/生僻字路径
     // 会被按 GBK 再解释一次（命令行/环境变量那两条来源本身就是 ACP，保持原样）。
     config.data_dir = path_from_utf8(*file.data_dir);
     config.data_dir_source = "配置文件 data_dir";
   } else {
-    config.data_dir = default_data_dir();
-    config.data_dir_source =
-        std::string("形态默认（") +
-        (is_installed_layout() ? "安装版" : "便携版") + "）";
+    config.data_dir = distribution_data_dir(distribution);
+    config.data_dir_source = "2.x 形态默认（" + distribution.id + "）";
   }
   config.data_dir = resolve_relative(exe, config.data_dir);
 
   if (cli.listen) {
     config.listen = *cli.listen;
     config.listen_source = "命令行 --listen";
-  } else if (const auto env = env_value("DEVCARD_LISTEN")) {
+  } else if (const auto env = runtime_env("LISTEN")) {
     config.listen = *env;
-    config.listen_source = "环境变量 DEVCARD_LISTEN";
+    config.listen_source = env_source("LISTEN");
   } else if (file.listen) {
     config.listen = *file.listen;
     config.listen_source = "配置文件 listen";
@@ -337,15 +330,15 @@ ServerConfig resolve_config(const CliOverrides& cli) {
   if (cli.port) {
     config.port = *cli.port;
     config.port_source = "命令行 --port";
-  } else if (const auto env = env_value("DEVCARD_PORT")) {
-    config.port = parse_port(*env, "环境变量 DEVCARD_PORT");
-    config.port_source = "环境变量 DEVCARD_PORT";
+  } else if (const auto env = runtime_env("PORT")) {
+    config.port = parse_port(*env, env_source("PORT").c_str());
+    config.port_source = env_source("PORT");
   } else if (file.port) {
     config.port = *file.port;
     config.port_source = "配置文件 port";
   } else {
-    config.port = kDefaultPort;
-    config.port_source = "默认";
+    config.port = network_mode ? kDefaultPort : 0;
+    config.port_source = network_mode ? "网络版默认" : "桌面动态端口（0）";
   }
 
   config.allow_any = cli.allow_any;

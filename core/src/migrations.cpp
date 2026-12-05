@@ -3,6 +3,7 @@
 #include <string>
 
 #include "devcard/error.h"
+#include "devcard/product_identity.h"
 #include "devcard/sha256.h"
 
 namespace devcard {
@@ -93,6 +94,11 @@ const std::vector<Migration>& migrations() {
 
 bool table_exists(Conn& conn, const char* name) { return conn.table_exists(name); }
 
+std::int64_t application_id(Conn& conn) {
+  Stmt stmt(conn, "PRAGMA application_id");
+  return stmt.step() ? stmt.i64(0) : 0;
+}
+
 }  // namespace
 
 const std::vector<Migration>& all_migrations() { return migrations(); }
@@ -114,6 +120,17 @@ void migrate(Db& db) {
                      "检测到旧版数据库（无 schema 版本号）。新版本不再支持旧库导入，"
                      "请先用旧版程序导出数据或改用新库。");
     }
+    if (has_marker) {
+      const auto id = application_id(conn);
+      if (id != product::kDatabaseApplicationId) {
+        throw AppError("database_identity",
+                       "数据库不是 DevCard 2.x 身份（application_id=" +
+                           std::to_string(id) + "）；2.0 不读取、不转换 1.x 数据");
+      }
+    }
+
+    exec_sql(conn, "PRAGMA application_id = " +
+                       std::to_string(product::kDatabaseApplicationId));
 
     exec_sql(conn,
              "CREATE TABLE IF NOT EXISTS schema_migration ("

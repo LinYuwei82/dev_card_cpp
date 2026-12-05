@@ -15,6 +15,8 @@
 
 #include "devcard/db.h"
 #include "devcard/error.h"
+#include "devcard/product_identity.h"
+#include "guards.h"
 
 #ifndef _WIN32
 #include <sys/stat.h>
@@ -111,12 +113,13 @@ void load_sessions(ServerState& state) {
     const auto last_seen = entry.value("last_seen", static_cast<std::int64_t>(0));
     if (token.empty() || user.empty() || last_seen <= 0) continue;
     if (now - last_seen > kSessionTtlSeconds) continue;
-    state.sessions[token] = Session{user, last_seen};
+    state.sessions[token] = Session{user, last_seen, false};
   }
 }
 
 std::string session_user(ServerState& state, const httplib::Request& request) {
-  const std::string token = cookie_value(request, "sid");
+  const std::string token =
+      cookie_value(request, std::string(product::kCookieName).c_str());
   if (token.empty()) return {};
   std::lock_guard<std::mutex> lock(state.sessions_mutex);
   auto it = state.sessions.find(token);
@@ -139,17 +142,33 @@ std::string session_user(ServerState& state, const httplib::Request& request) {
   return it->second.user;
 }
 
-std::string create_session(ServerState& state, const std::string& user) {
+std::string create_session(ServerState& state, const std::string& user,
+                           bool desktop_local) {
   const std::string token = random_token();
   const auto now = static_cast<std::int64_t>(std::time(nullptr));
   std::lock_guard<std::mutex> lock(state.sessions_mutex);
-  state.sessions[token] = Session{user, now};
+  state.sessions[token] = Session{user, now, desktop_local};
   persist_sessions(state);
   return token;
 }
 
+bool is_desktop_local_session(ServerState& state,
+                              const httplib::Request& request) {
+  if (state.network || state.local_token.empty() ||
+      !is_loopback(request.remote_addr)) {
+    return false;
+  }
+  const std::string token =
+      cookie_value(request, std::string(product::kCookieName).c_str());
+  if (token.empty()) return false;
+  std::lock_guard<std::mutex> lock(state.sessions_mutex);
+  const auto it = state.sessions.find(token);
+  return it != state.sessions.end() && it->second.desktop_local;
+}
+
 void destroy_session(ServerState& state, const httplib::Request& request) {
-  const std::string token = cookie_value(request, "sid");
+  const std::string token =
+      cookie_value(request, std::string(product::kCookieName).c_str());
   if (token.empty()) return;
   std::lock_guard<std::mutex> lock(state.sessions_mutex);
   state.sessions.erase(token);
@@ -172,13 +191,17 @@ void drop_sessions_for(ServerState& state, const std::string& user,
 }
 
 void set_session_cookie(httplib::Response& response, const std::string& token) {
-  response.set_header("Set-Cookie",
-                      "sid=" + token +
-                          "; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200");
+  response.set_header(
+      "Set-Cookie",
+      std::string(product::kCookieName) + "=" + token +
+          "; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200");
 }
 
 void clear_session_cookie(httplib::Response& response) {
-  response.set_header("Set-Cookie", "sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+  response.set_header(
+      "Set-Cookie",
+      std::string(product::kCookieName) +
+          "=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
 }
 
 AuditContext audit_context(ServerState& state, const httplib::Request& request) {
