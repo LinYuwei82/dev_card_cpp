@@ -5,6 +5,16 @@ cmake_minimum_required(VERSION 3.28)
 include("${CMAKE_SOURCE_DIR}/cmake/FenestraVersion.cmake")
 set(FENESTRA_ENABLE_UPDATER ON CACHE BOOL "Use the single Fenestra update engine" FORCE)
 set(FENESTRA_BUILD_TESTS OFF CACHE BOOL "Do not build framework tests in DevCard" FORCE)
+
+# 固定的 Fenestra 0.2.1-beta.143 在 fns/kernel/command.h 使用 std::stop_token
+# 但未包含 <stop_token>，Xcode 16 / MSVC 2022 / GCC 13 都不再间接提供。
+# 上游 afb1d0e 已修复；升级 DEVCARD_FENESTRA_COMMIT 后删除本段。
+if(MSVC)
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/FIstop_token>")
+elseif(UNIX)
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-include;stop_token>")
+endif()
+
 if(DEVCARD_FENESTRA_SOURCE_DIR)
   add_subdirectory("${DEVCARD_FENESTRA_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/fenestra" EXCLUDE_FROM_ALL)
 else()

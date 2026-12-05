@@ -8,15 +8,17 @@
 #include <memory>
 #include <string>
 
+#include "devcard/server.h"
+#include "config.h"
+#include "httplib.h"
+
+// httplib.h 必须先于 <windows.h>：新版 Windows SDK 下先包含 windows.h 会
+// 间接引入 winsock.h，随后 httplib 的 winsock2.h/ws2tcpip.h 产生结构体重定义。
 #ifdef _WIN32
 #include <windows.h>
 #else
 #include <cstdlib>
 #endif
-
-#include "devcard/server.h"
-#include "config.h"
-#include "httplib.h"
 
 namespace devcard::test {
 
