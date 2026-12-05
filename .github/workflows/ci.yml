@@ -105,7 +105,14 @@ jobs:
       - name: 配置（生成编译数据库）
         run: cmake --preset macos-release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 
-      - name: 运行 clang-tidy
+      - name: 生成字体清单
+        run: |
+          mkdir -p build/release/server/generated
+          cmake -DFONT_DIR=frontend/public/fonts \
+                -DOUTPUT=build/release/server/generated/font_manifest.h \
+                -P cmake/font_manifest.cmake
+
+      - name: 运行 clang-tidy（基线棘轮）
         run: |
           export PATH="$(brew --prefix llvm)/bin:$PATH"
           files=$(git ls-files 'core/*.cpp' 'server/*.cpp' 'shell/fenestra/*.cpp' 'tests/*.cpp')
@@ -113,7 +120,15 @@ jobs:
             echo "没有 C++ 文件"
             exit 0
           fi
-          clang-tidy -p build/release --quiet $files
+          set +e
+          clang-tidy -p build/release --quiet $files > /tmp/tidy.log 2>&1
+          status=$?
+          set -e
+          if [ ! -s /tmp/tidy.log ]; then
+            echo "clang-tidy 无输出（退出码 $status），按失败处理"
+            exit 1
+          fi
+          python3 tools/verify/tidy_gate.py /tmp/tidy.log
 
   macos-build:
     name: macOS 构建
