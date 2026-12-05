@@ -16,6 +16,9 @@ void register_device_routes(ServerState& state);
 void register_print_routes(ServerState& state);
 void register_user_routes(ServerState& state);
 void register_system_routes(ServerState& state);
-void register_static_routes(ServerState& state);
+void register_asset_routes(ServerState& state, bool fenestra_ipc = false);
+std::string inject_desktop_runtime(std::string html, const ServerState& state,
+                                   bool fenestra_ipc);
+std::string mime_for_path(std::string_view path);
 
 }  // namespace devcard::detail

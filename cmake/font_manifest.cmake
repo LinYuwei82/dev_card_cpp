@@ -1,4 +1,4 @@
-# 生成字体清单头文件：名称、URL、字节数、SHA256 全部取自 web/fonts/ 下的真实文件。
+# 生成字体清单头文件：名称、URL、字节数、SHA256 全部取自 frontend/public/fonts/ 下的真实文件。
 #
 # 为什么要生成而不是手写：这两个数原先写死在 web/app.js 与 server 的启动逻辑里，
 # 重新子集一次忘了同步，导出就会永久中止，报「字节数不符」而真正的原因是清单过期。
@@ -8,7 +8,7 @@
 # 然后拿错字体去排版。
 #
 # 参数：
-#   FONT_DIR  字体目录（通常是 web/fonts）
+#   FONT_DIR  字体目录（通常是 frontend/public/fonts）
 #   OUTPUT    生成的头文件路径
 
 if(NOT FONT_DIR)
@@ -42,7 +42,7 @@ file(MAKE_DIRECTORY "${output_dir}")
 
 file(WRITE "${OUTPUT}"
 "// 由 cmake/font_manifest.cmake 生成，不要手改。
-// 数据取自 web/fonts/ 的真实文件：字节数与 SHA256 必须在构建期一致，
+// 数据取自 frontend/public/fonts/ 的真实文件：字节数与 SHA256 必须在构建期一致，
 // 服务器启动时按这两个值校验随包字体，前端按同一份值校验 /fonts/ 响应。
 #pragma once
 

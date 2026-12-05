@@ -1,0 +1,6 @@
+#!/bin/sh
+# 独立 clone 经验库时的提交前脱敏扫描；命中即中止提交。
+set -e
+
+root=$(git rev-parse --show-toplevel)
+python3 "$root/scripts/check_secrets.py" --staged

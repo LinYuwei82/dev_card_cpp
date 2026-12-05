@@ -1,43 +1,59 @@
 set(WEB_ASSETS_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/web_assets.cpp")
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
-set(WEB_DIR "${CMAKE_SOURCE_DIR}/web")
-file(GLOB WEB_JS_FILES "${WEB_DIR}/js/*.js")
+set(FRONTEND_DIR "${CMAKE_SOURCE_DIR}/frontend")
+set(FRONTEND_DIST "${FRONTEND_DIR}/dist")
+set(WEB_DIR "${FRONTEND_DIST}")
+find_program(DEVCARD_NPM npm REQUIRED)
+set(FRONTEND_DEPS_STAMP "${CMAKE_CURRENT_BINARY_DIR}/frontend-deps.stamp")
+add_custom_command(
+    OUTPUT "${FRONTEND_DEPS_STAMP}"
+    COMMAND "${DEVCARD_NPM}" ci --no-audit --no-fund
+    COMMAND "${CMAKE_COMMAND}" -E touch "${FRONTEND_DEPS_STAMP}"
+    WORKING_DIRECTORY "${FRONTEND_DIR}"
+    DEPENDS "${FRONTEND_DIR}/package-lock.json" "${FRONTEND_DIR}/package.json"
+    COMMENT "Installing locked frontend dependencies"
+    VERBATIM
+)
+add_custom_target(devcard_frontend_build
+    COMMAND "${DEVCARD_NPM}" run build
+    WORKING_DIRECTORY "${FRONTEND_DIR}"
+    BYPRODUCTS "${FRONTEND_DIST}/index.html"
+    DEPENDS "${FRONTEND_DEPS_STAMP}"
+    COMMENT "Building Svelte frontend"
+    VERBATIM
+)
+# Vite 的 hash 资源列表每次可能变化；该 phony 文件使嵌入器在每次构建后运行，
+# 不能只依赖 index.html 的时间戳，否则新 JS chunk 可能不会进入二进制。
+set(FRONTEND_ALWAYS_STAMP "${CMAKE_CURRENT_BINARY_DIR}/frontend.always")
+add_custom_command(
+    OUTPUT "${FRONTEND_ALWAYS_STAMP}"
+    COMMAND "${CMAKE_COMMAND}" -E touch "${FRONTEND_ALWAYS_STAMP}"
+    DEPENDS devcard_frontend_build
+    COMMENT "Checking complete frontend asset manifest"
+    VERBATIM
+)
 add_custom_command(
     OUTPUT "${WEB_ASSETS_CPP}"
-    COMMAND ${CMAKE_COMMAND}
-            -DINPUT_DIR=${WEB_DIR}
-            -DOUTPUT=${WEB_ASSETS_CPP}
-            -P ${CMAKE_SOURCE_DIR}/cmake/embed_web.cmake
-    DEPENDS "${WEB_DIR}/index.html"
-            "${WEB_DIR}/styles.css"
-            "${WEB_DIR}/app.js"
-            ${WEB_JS_FILES}
-            "${WEB_DIR}/logo.jpg"
-            "${WEB_DIR}/favicon.ico"
-            "${WEB_DIR}/favicon-16x16.png"
-            "${WEB_DIR}/favicon-32x32.png"
-            "${WEB_DIR}/favicon-48x48.png"
-            "${WEB_DIR}/apple-touch-icon.png"
-            "${WEB_DIR}/icons/pwa-192x192.png"
-            "${WEB_DIR}/icons/pwa-512x512.png"
-            "${WEB_DIR}/icons/pwa-maskable-192x192.png"
-            "${WEB_DIR}/icons/pwa-maskable-512x512.png"
-            "${WEB_DIR}/og-image.png"
-            "${WEB_DIR}/site.webmanifest"
-            "${CMAKE_SOURCE_DIR}/cmake/embed_web.cmake"
+    COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/tools/verify/embed_frontend.py"
+            --input "${FRONTEND_DIST}"
+            --output "${WEB_ASSETS_CPP}"
+    DEPENDS "${FRONTEND_ALWAYS_STAMP}"
+            "${CMAKE_SOURCE_DIR}/tools/verify/embed_frontend.py"
     VERBATIM
 )
 
+set(FONT_SOURCE_DIR "${CMAKE_SOURCE_DIR}/frontend/public/fonts")
 set(FONT_MANIFEST_H "${CMAKE_CURRENT_BINARY_DIR}/generated/font_manifest.h")
 add_custom_command(
     OUTPUT "${FONT_MANIFEST_H}"
     COMMAND ${CMAKE_COMMAND}
-            -DFONT_DIR=${WEB_DIR}/fonts
+            -DFONT_DIR=${FONT_SOURCE_DIR}
             -DOUTPUT=${FONT_MANIFEST_H}
             -P ${CMAKE_SOURCE_DIR}/cmake/font_manifest.cmake
-    DEPENDS "${WEB_DIR}/fonts/NotoSansSC-Regular.subset.ttf"
-            "${WEB_DIR}/fonts/NotoSansSC-Bold.subset.ttf"
+    DEPENDS "${FONT_SOURCE_DIR}/NotoSansSC-Regular.subset.ttf"
+            "${FONT_SOURCE_DIR}/NotoSansSC-Bold.subset.ttf"
             "${CMAKE_SOURCE_DIR}/cmake/font_manifest.cmake"
     VERBATIM
 )
@@ -58,11 +74,15 @@ add_library(devcard_server STATIC
     src/routes_users.cpp
     src/security_handlers.cpp
     src/platform_paths.cpp
+    src/runtime_env.cpp
+    src/distribution.cpp
     src/config.cpp
     src/instance_lock.cpp
     src/heartbeat.cpp
     src/font_coverage.cpp
     src/web_assets_check.cpp
+    src/web_assets.cpp
+    src/mime_types.cpp
     "${WEB_ASSETS_CPP}"
     "${FONT_MANIFEST_H}"
 )
@@ -99,8 +119,8 @@ target_link_libraries(devcard-server PRIVATE devcard_server)
 # 字体必须跟着每个可执行文件走：只管 DevCard 的话，server 单独分发到别的目录时
 # /fonts/ 会 404，导出在运行期才中止。两份字体是导出前门禁，缺一颗都不行。
 set(DEVCARD_SERVER_FONTS
-    "${PROJECT_SOURCE_DIR}/web/fonts/NotoSansSC-Regular.subset.ttf"
-    "${PROJECT_SOURCE_DIR}/web/fonts/NotoSansSC-Bold.subset.ttf")
+    "${PROJECT_SOURCE_DIR}/frontend/public/fonts/NotoSansSC-Regular.subset.ttf"
+    "${PROJECT_SOURCE_DIR}/frontend/public/fonts/NotoSansSC-Bold.subset.ttf")
 add_custom_command(TARGET devcard-server POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:devcard-server>/fonts"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different

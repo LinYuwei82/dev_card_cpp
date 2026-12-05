@@ -1,0 +1,32 @@
+---
+# ARCH-01B：C++ 函数规模与认知复杂度门禁。
+# 用法（需先生成 compile_commands.json）：
+#   cmake -S . -B build/tidy -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+#   clang-tidy -p build/tidy <changed .cpp files>
+#
+# 阈值与方案 §3.5 对齐：函数目标 ≤80 行，超过 120 行阻断；
+# 认知复杂度目标 ≤15，超过 20 阻断。阈值只能收紧，不能放宽。
+Checks: >
+  -*,
+  readability-function-size,
+  readability-function-cognitive-complexity
+
+WarningsAsErrors: '*'
+FormatStyle: none
+
+# 只检查自有代码；third_party/3rdparty 的模板头不参与复杂度门禁。
+HeaderFilterRegex: '^.*/(core|server|shell|tests|modules)/'
+
+CheckOptions:
+  - key: readability-function-size.LineThreshold
+    value: '120'
+  - key: readability-function-size.StatementThreshold
+    value: '80'
+  - key: readability-function-size.BranchThreshold
+    value: '20'
+  - key: readability-function-size.ParameterThreshold
+    value: '8'
+  - key: readability-function-size.NestingThreshold
+    value: '5'
+  - key: readability-function-cognitive-complexity.Threshold
+    value: '20'

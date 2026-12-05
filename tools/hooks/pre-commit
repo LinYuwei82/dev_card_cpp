@@ -20,12 +20,29 @@
 #         （或 DEVCARD_SIGNING_KEY 环境变量指定）推导出正确公钥，
 #         和代码里硬编码的值比对。
 #
+# 门禁 0：experience-library/scripts/check_secrets.py
+#         只扫描暂存区中的 experience-library/ 文件，命中疑似敏感信息即阻断。
+#
 # 用法：git config core.hooksPath tools/hooks（见 setup-hooks.ps1）。
 
 set -u
 
 RED='\033[0;31m'; YELLOW='\033[1;33m'; GREEN='\033[0;32m'; NC='\033[0m'
 RERUN="${YELLOW}git commit --no-verify${NC}"
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+
+# ============================================================
+# 门禁 0：experience-library 脱敏扫描
+# 必须放在后续“缺少私钥即 exit 0”的提前返回之前。
+# ============================================================
+SECRET_SCAN="$REPO_ROOT/experience-library/scripts/check_secrets.py"
+if [ -f "$SECRET_SCAN" ]; then
+    echo -e "${YELLOW}[hook] 门禁 0：经验库脱敏扫描${NC}"
+    python3 "$SECRET_SCAN" --staged || {
+        echo -e "${RED}[hook] 阻断：经验库存在疑似敏感信息${NC}"
+        exit 1
+    }
+fi
 
 # ============================================================
 # 门禁 1：.ps1 UTF-8 + BOM
@@ -57,11 +74,18 @@ else
 fi
 
 # ============================================================
+# 2.0 身份检测：Fenestra 负责更新，不再有清单 v2 / Sparkle 公钥
+# ============================================================
+if [ -f "$REPO_ROOT/core/include/devcard/product_identity.h" ]; then
+    echo -e "${GREEN}[hook] 检测到 2.0 product_identity.h：跳过清单 v2 / Sparkle 公钥门禁${NC}"
+    echo -e "       2.0 的更新验签由 Fenestra 负责，旧公钥门禁不适用。\n"
+    exit 0
+fi
+
+# ============================================================
 # 门禁 2：清单 v2 Ed25519 公钥（hex）一致性
 # ============================================================
 echo -e "${YELLOW}[hook] 门禁 2/3：清单 Ed25519 公钥（hex）一致性${NC}"
-
-REPO_ROOT="$(git rev-parse --show-toplevel)"
 
 # 取某个标记后 3 行内的 64 位十六进制串（server 的常量值与名字分两行）
 hex_after_marker() {
@@ -253,5 +277,5 @@ if [ $((target_fail + scan_fail)) -gt 0 ]; then
 fi
 
 echo ""
-echo -e "${GREEN}[hook] 通过：门禁 1/3 + 门禁 2/3 + 门禁 3/3${NC}"
+echo -e "${GREEN}[hook] 通过：门禁 0 + 门禁 1/3 + 门禁 2/3 + 门禁 3/3${NC}"
 exit 0

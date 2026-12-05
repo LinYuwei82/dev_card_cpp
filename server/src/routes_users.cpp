@@ -1,5 +1,7 @@
 #include "routes.h"
 
+#include "devcard/product_identity.h"
+
 #include <string>
 
 #include <httplib.h>
@@ -96,7 +98,9 @@ void register_user_routes(ServerState& state) {
                         // 免得刚改完就把自己踢回登录页。
                         const std::string keep =
                             target == actor.user_name
-                                ? cookie_value(request, "sid")
+                                ? cookie_value(
+                                      request,
+                                      std::string(product::kCookieName).c_str())
                                 : std::string{};
                         drop_sessions_for(state, target, keep);
                         set_json(response, json{{"ok", true}, {"user_name", target}});

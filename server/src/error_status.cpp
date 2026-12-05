@@ -23,6 +23,9 @@ const StatusTable& error_status_table() {
       {"no_user", 409},
       {"not_found", 404},
       {"legacy_db", 409},
+      {"database_identity", 409},
+      {"backup_identity", 400},
+      {"backup_schema", 400},
       {"invalid_credentials", 401},
       {"unauthorized", 401},
       // 登录/改密失败限流：单独一项，不混进 401/403——客户端要能按 429
@@ -83,6 +86,7 @@ const std::vector<std::string>& route_error_codes() {
   static const std::vector<std::string> kCodes = {
       "duplicate",        "last_admin",       "self_delete",
       "no_user",          "not_found",        "legacy_db",
+      "database_identity", "backup_identity", "backup_schema",
       "invalid_credentials", "unauthorized",  "locked",
       "too_many_requests",
       "forbidden",        "must_change_password",

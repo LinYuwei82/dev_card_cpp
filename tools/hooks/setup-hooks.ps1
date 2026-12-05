@@ -8,7 +8,7 @@
 #      （git 2.9+ 支持这个配置，替代手动复制到 .git/hooks/）
 #   2. 确保 tools/hooks/pre-commit 有可执行权限（git bash 下 chmod +x）
 #
-# 之后每次 git commit 都会自动扫所有 staged .ps1，缺 BOM 直接阻断。
+# 之后每次 git commit 都会检查经验库脱敏信息，并扫所有 staged .ps1 的 BOM。
 
 [CmdletBinding()]
 param(

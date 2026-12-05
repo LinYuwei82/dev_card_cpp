@@ -23,7 +23,10 @@ void persist_sessions(ServerState& state);
 void load_sessions(ServerState& state);
 
 std::string session_user(ServerState& state, const httplib::Request& request);
-std::string create_session(ServerState& state, const std::string& user);
+std::string create_session(ServerState& state, const std::string& user,
+                           bool desktop_local = false);
+bool is_desktop_local_session(ServerState& state,
+                             const httplib::Request& request);
 void destroy_session(ServerState& state, const httplib::Request& request);
 void drop_sessions_for(ServerState& state, const std::string& user,
                        const std::string& keep_token = {});

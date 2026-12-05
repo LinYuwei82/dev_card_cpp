@@ -58,7 +58,13 @@ resources/tb_device.xlsx
 # ===== 本地打包产物 =====
 /dist/
 /build-new/
-/build-win/
+/build-new-dev/
+/build-win-dev/
+/build-linux/
+/frontend/node_modules/
+/frontend/dist/
+/test-results/
+/playwright-report/
 
 # ===== 构建时下载的第三方 SDK（脚本取，不入库）=====
 /third_party/webview2/

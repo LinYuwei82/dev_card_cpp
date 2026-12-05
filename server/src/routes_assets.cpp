@@ -1,143 +1,161 @@
 #include "routes.h"
 
+#include <filesystem>
+#include <fstream>
 #include <string>
 
-#include <httplib.h>
-#include <nlohmann/json.hpp>
-
-#include "devcard/error.h"
-#include "http_json.h"
+#include "devcard/product_identity.h"
+#include "devcard/settings.h"
 #include "logo_store.h"
 #include "web_assets.h"
 
-namespace devcard::detail {
+namespace devcard {
+namespace detail {
+namespace {
 
-void register_static_routes(ServerState& state) {
-  using nlohmann::json;
-
-  state.server.Get("/", [&state](const httplib::Request&, httplib::Response& response) {
-    // 开发态（--web-dir）每次请求都重读磁盘，改完刷新即生效。
-    std::string html = state.web_dir.empty()
-                           ? std::string(embedded_index_html())
-                           : read_file_bytes(state.web_dir / "index.html");
-    if (html.empty()) {
-      throw AppError("not_found", "前端文件不存在：index.html");
-    }
-    // 本地窗口模式注入一次性令牌供壳自动登录；网络模式绝不注入：
-    // 否则任何能打开首页的人都能拿到本地自动登录令牌。
-    if (!state.network) {
-      const std::string meta = "<meta name=\"devcard-local-token\" content=\"" +
-                               state.local_token + "\">";
-      const std::size_t head = html.find("</head>");
-      if (head != std::string::npos) html.insert(head, meta + "\n");
-    }
-    set_asset(response, html, "text/html; charset=utf-8");
-  });
-  state.server.Get("/styles.css", [&state](const httplib::Request&,
-                                           httplib::Response& response) {
-    std::string css = state.web_dir.empty() ? std::string(embedded_styles_css())
-                                            : read_file_bytes(state.web_dir / "styles.css");
-    if (css.empty()) throw AppError("not_found", "前端文件不存在：styles.css");
-    set_asset(response, css, "text/css; charset=utf-8");
-  });
-  state.server.Get("/app.js", [&state](const httplib::Request&,
-                                       httplib::Response& response) {
-    std::string js = state.web_dir.empty() ? std::string(embedded_app_js())
-                                           : read_file_bytes(state.web_dir / "app.js");
-    if (js.empty()) throw AppError("not_found", "前端文件不存在：app.js");
-    set_asset(response, js, "application/javascript; charset=utf-8");
-  });
-  // 前端 ES 模块（app.js 里 import 的那些）：整表按内嵌路径注册，开发态读磁盘。
-  // 拆 server.cpp 时漏掉这段会让 app.js 的 import 全 404，页面只剩空白背景。
-  for (std::size_t i = 0; i < embedded_js_module_count(); ++i) {
-    const JsModule* module = &embedded_js_modules()[i];
-    state.server.Get(
-        module->path,
-        [&state, module](const httplib::Request&, httplib::Response& response) {
-          std::string js = state.web_dir.empty()
-                               ? std::string(module->data)
-                               : read_file_bytes(state.web_dir / (module->path + 1));
-          if (js.empty()) {
-            throw AppError("not_found", "前端文件不存在：" + std::string(module->path));
-          }
-          set_asset(response, js, "application/javascript; charset=utf-8");
-        });
-  }
-
-  // Web 图标与 manifest：开发态（--web-dir）优先读磁盘，打包后回落到内嵌。
-  // 这些路径都在 /api/ 之外，认证中间件不介入。
-  for (std::size_t i = 0; i < embedded_static_asset_count(); ++i) {
-    // 按值捕获指针：asset 是循环内的引用变量，捕获它的引用会在下一轮迭代后悬垂。
-    const StaticAsset* asset = &embedded_static_assets()[i];
-    state.server.Get(
-        asset->path,
-        [&state, asset](const httplib::Request&, httplib::Response& response) {
-          std::string bytes;
-          if (!state.web_dir.empty()) {
-            // asset->path 以 / 开头，直接拼会覆盖 web_dir，必须先去掉。
-            bytes = read_file_bytes(state.web_dir / (asset->path + 1));
-          }
-          if (bytes.empty()) bytes = hex_to_bytes(asset->hex);
-          if (bytes.empty()) {
-            set_json(response,
-                     json{{"error", "not_found"},
-                          {"message", std::string(asset->path) + " 不存在"}},
-                     404);
-            return;
-          }
-          response.status = 200;
-          response.set_header("Content-Type", asset->mime);
-          response.set_header("Cache-Control", "public, max-age=86400");
-          response.body = std::move(bytes);
-        });
-  }
-
-  state.server.Get(R"(/fonts/([A-Za-z0-9._-]+))",
-                   [&state](const httplib::Request& request,
-                            httplib::Response& response) {
-                     const std::string name = request.matches[1].str();
-                     const auto it = state.fonts.find(name);
-                     if (it == state.fonts.end()) {
-                       set_json(response,
-                                json{{"error", "not_found"},
-                                     {"message", "字体不存在：" + name}},
-                                404);
-                       return;
-                     }
-                     response.status = 200;
-                     response.set_header("Content-Type", "font/ttf");
-                     // 导出前的门禁资源：它必须在每次导出时被真正取到并校验，
-                     // 缓存一天等于把「取不到就中止」这条判据拆掉。本地回环传 4.56 MB 是几毫秒。
-                     response.set_header("Cache-Control", "no-store");
-                     response.body = it->second;
-                   });
-  state.server.Get("/logo.jpg", [](const httplib::Request&, httplib::Response& response) {
-    response.status = 200;
-    response.set_header("Content-Type", "image/jpeg");
-    response.set_header("Cache-Control", "public, max-age=86400");
-    response.body = logo_jpeg();
-  });
-  state.server.Get("/favicon.ico",
-                   [&state](const httplib::Request&,
-                            httplib::Response& response) {
-                     std::string bytes;
-                     if (!state.web_dir.empty()) {
-                       bytes = read_file_bytes(state.web_dir / "favicon.ico");
-                     }
-                     if (bytes.empty()) bytes = favicon_ico();
-                     if (bytes.empty()) {
-                       set_json(response,
-                                json{{"error", "not_found"},
-                                     {"message", "favicon.ico 不存在"}},
-                                404);
-                       return;
-                     }
-                     response.status = 200;
-                     response.set_header("Content-Type", "image/x-icon");
-                     response.set_header("Cache-Control", "no-store");
-                     response.body = std::move(bytes);
-                   });
-
+std::string read_file(const std::filesystem::path& path) {
+  std::ifstream input(path, std::ios::binary);
+  if (!input) return {};
+  return std::string(std::istreambuf_iterator<char>(input),
+                     std::istreambuf_iterator<char>());
 }
 
-}  // namespace devcard::detail
+bool safe_relative_path(std::string_view path) {
+  if (path.empty() || path.front() != '/') return false;
+  const auto relative = std::filesystem::path(path.substr(1));
+  if (relative.is_absolute()) return false;
+  for (const auto& part : relative) {
+    if (part == ".." || part == "." || part.empty()) return false;
+  }
+  return true;
+}
+
+void set_cache_headers(httplib::Response& response, std::string_view path) {
+  const bool immutable = path.find("/assets/") == 0;
+  response.set_header("Cache-Control", immutable
+      ? "public, max-age=31536000, immutable"
+      : "no-cache, no-store, must-revalidate");
+  response.set_header("X-Content-Type-Options", "nosniff");
+}
+
+bool serve_disk_asset(const ServerState& state, const std::string& path,
+                      httplib::Response& response) {
+  if (state.web_dir.empty() || !safe_relative_path(path)) return false;
+  const auto root = std::filesystem::weakly_canonical(state.web_dir);
+  const auto candidate = std::filesystem::weakly_canonical(root / path.substr(1));
+  auto nested = candidate;
+  bool inside = false;
+  while (nested != nested.root_path()) {
+    if (nested == root) { inside = true; break; }
+    nested = nested.parent_path();
+  }
+  if (!inside || !std::filesystem::is_regular_file(candidate)) return false;
+  const std::string bytes = read_file(candidate);
+  if (bytes.empty()) return false;
+  response.set_content(bytes, detail::mime_for_path(path));
+  set_cache_headers(response, path);
+  return true;
+}
+
+void serve_embedded_asset(const std::string& path, httplib::Response& response) {
+  std::string bytes;
+  std::string mime;
+  if (!load_embedded_asset(path, bytes, mime)) {
+    throw AppError("not_found", "资源不存在");
+  }
+  response.set_content(bytes, mime);
+  set_cache_headers(response, path);
+}
+
+}  // namespace
+
+std::string inject_desktop_runtime(std::string html, const ServerState& state,
+                                   bool fenestra_ipc) {
+  if (state.network && !fenestra_ipc) return html;
+  const std::string marker = "<head>";
+  const std::string meta =
+      "<meta name=\"" + std::string(product::kLocalTokenMeta) +
+      "\" content=\"" + state.local_token + "\">";
+  const auto position = html.find(marker);
+  if (position == std::string::npos) html = meta + html;
+  else html.insert(position + marker.size(), meta);
+  if (fenestra_ipc) {
+    // Fenestra 的 CSP 禁止内联脚本；固定 IPC 客户端作为同源外部资源。
+    const std::string client = "<script src=\"/fns-ipc.js\"></script>";
+    const auto head_end = html.find("</head>");
+    if (head_end == std::string::npos) html += client;
+    else html.insert(head_end, client);
+  }
+  return html;
+}
+
+void register_asset_routes(ServerState& state, bool fenestra_ipc) {
+  const auto handler = [&state, fenestra_ipc](const httplib::Request& request,
+                                httplib::Response& response) {
+    const std::string path = request.path;
+    if (path == "/fns-ipc.js" && !state.desktop_ipc_client_js.empty()) {
+      response.set_content(state.desktop_ipc_client_js,
+                           "text/javascript; charset=utf-8");
+      response.set_header("Cache-Control", "public, max-age=86400");
+      response.set_header("X-Content-Type-Options", "nosniff");
+      return;
+    }
+
+    if (path == "/company-logo") {
+      const auto setting = get_setting(*state.db, kLogoSettingKey);
+      const auto custom = state.data_dir / setting;
+      const auto bytes = safe_logo_relative(setting)
+          ? read_file_bytes(custom) : std::string{};
+      if (!bytes.empty()) {
+        const bool png = setting.ends_with(".png");
+        response.set_content(bytes, png ? "image/png" : "image/jpeg");
+        response.set_header("Cache-Control", "no-cache");
+        return;
+      }
+      response.set_content(logo_jpeg(), "image/jpeg");
+      response.set_header("Cache-Control", "no-cache");
+      return;
+    }
+    if (path.rfind("/fonts/", 0) == 0) {
+      const auto name = std::filesystem::path(path).filename().string();
+      if (name.find("..") != std::string::npos || name.find('/') != std::string::npos) {
+        throw AppError("bad_path", "非法字体路径");
+      }
+      const auto file = state.font_dir / name;
+      const auto bytes = read_file(file);
+      if (bytes.empty()) throw AppError("font_missing", "字体不存在");
+      response.set_content(bytes, "font/ttf");
+      response.set_header("Cache-Control", "public, max-age=86400");
+      return;
+    }
+
+    if (path == "/" || path == "/index.html") {
+      const auto index_path = state.web_dir.empty()
+          ? std::filesystem::path{}
+          : state.web_dir / "index.html";
+      std::string html = index_path.empty() ? "" : read_file(index_path);
+      if (html.empty() && !index_path.empty()) {
+        throw AppError("web_assets_missing", "开发前端目录缺少 index.html");
+      }
+      if (html.empty()) {
+        std::string mime;
+        if (!load_embedded_asset("/index.html", html, mime)) {
+          throw AppError("web_assets_missing", "内嵌 index.html 损坏");
+        }
+      }
+      response.set_content(inject_desktop_runtime(html, state, fenestra_ipc),
+                           "text/html; charset=utf-8");
+      set_cache_headers(response, "/index.html");
+      return;
+    }
+
+    if (serve_disk_asset(state, path, response)) return;
+    serve_embedded_asset(path, response);
+  };
+
+  (void)handler;
+  state.server.Get(R"(/(?!api/).*)", handler);
+}
+
+}  // namespace detail
+}  // namespace devcard

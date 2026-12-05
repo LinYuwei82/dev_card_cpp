@@ -1,0 +1,68 @@
+{
+  "test_run_id": "20261205-nsis-arch",
+  "date": "2026-12-05",
+  "host": {
+    "os": "macOS 15.8.3 (24H241)",
+    "arch": "arm64",
+    "makensis": "3.13"
+  },
+  "repo": {
+    "head": "857567f7aec286d7c280042af28b7f61962b86e9",
+    "branch": "main",
+    "backup_id": "20261205T044711Z-857567f7aec2",
+    "backup_commit": "284523b04b2fabae10cc4dfbfb4e45a42e4990f3",
+    "porcelain_entries_at_backup": 244,
+    "porcelain_entries_now": 252
+  },
+  "nsis": {
+    "script": "packaging/windows/devcard2.nsi",
+    "build_helper": "packaging/windows/build_nsis.sh",
+    "windows_harness": "packaging/windows/test_nsis_install.ps1",
+    "payload": "dist/DevCard-1.4.7-win64-portable.zip",
+    "payload_note": "仅验证安装器机制，不是 2.0 发布负载",
+    "app_version": "1.4.7",
+    "output": "/tmp/devcard-nsis/out2/DevCard2-1.4.7-setup.exe",
+    "size_bytes": 3846455,
+    "sha256": "d1bfbecbeb350e04b3502d8e3d552139911419458ca9db1b11ee15427a592382",
+    "compile": "PASS",
+    "embedded_payload": [
+      "DevCard.exe",
+      "VERSION.txt",
+      "devcard-server.exe",
+      "fonts/NotoSansSC-Bold.subset.ttf",
+      "fonts/NotoSansSC-Regular.subset.ttf",
+      "uninstall.exe"
+    ],
+    "windows_install_uninstall_overwrite": "BLOCKED",
+    "blocked_reason": "当前主机为 macOS 且无 Wine；需在 Windows 主机/VM 执行 test_nsis_install.ps1"
+  },
+  "arch": {
+    "ARCH-01A": {
+      "status": "PASS",
+      "local_scan": "248 files, 0 over 500 lines, 0 errors",
+      "unit_tests": "7/7 passed",
+      "ci_job": ".github/workflows/ci.yml#code-size",
+      "ci_run": "https://github.com/LinYuwei82/dev_card_cpp/actions/runs/47529592588",
+      "baseline_entries": 0
+    },
+    "ARCH-01B": {
+      "status": "PASS",
+      "local_lint": "PASS: 0 problems",
+      "svelte_check": "0 errors, 0 warnings",
+      "frontend_tests": "5 files / 29 tests passed",
+      "config": "frontend/eslint.config.js",
+      "ci_job": ".github/workflows/ci.yml#frontend-lint",
+      "cpp_config": ".clang-tidy",
+      "cpp_ci_job": ".github/workflows/ci.yml#cpp-tidy",
+      "tidy_baseline_entries": 62,
+      "tidy_gate": "tools/verify/tidy_gate.py",
+      "ci_run": "https://github.com/LinYuwei82/dev_card_cpp/actions/runs/47528156855",
+      "pr": "https://github.com/LinYuwei82/dev_card_cpp/pull/1",
+      "detail": "CI 首跑全绿：frontend-lint、cpp-tidy、macOS/Windows 构建、release-guard。clang-tidy 62 条存量计入基线，新增违规阻断"
+    },
+    "ARCH-01C": {
+      "status": "BLOCKED",
+      "detail": "仅抽样；未覆盖核心路由/DAO/stores/发布脚本；发现 update_service.cpp 持锁同步网络 I/O"
+    }
+  }
+}

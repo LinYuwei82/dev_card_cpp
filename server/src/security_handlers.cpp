@@ -83,7 +83,8 @@ void register_security_handlers(ServerState& state) {
         const bool password_paths =
             request.path == "/api/bootstrap" ||
             request.path == "/api/users/password";
-        if (user.must_change_password && !password_paths) {
+        if (user.must_change_password && !password_paths &&
+            !is_desktop_local_session(state, request)) {
           set_json(response,
                    json{{"error", "must_change_password"},
                         {"message", "首次登录必须修改密码"}},

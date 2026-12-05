@@ -89,6 +89,7 @@ void initialize_state(ServerState& state, const ServerOptions& options,
                       std::chrono::steady_clock::time_point& t_startup) {
   state.data_dir = options.data_dir;
   state.web_dir = options.web_dir;
+  state.desktop_ipc_client_js = options.desktop_ipc_client_js;
   state.network = options.network;
   state.allowed_hosts = options.allowed_hosts;
   state.rate_limit = options.rate_limit;
@@ -224,7 +225,7 @@ void register_all_routes(ServerState& state) {
   register_print_routes(state);
   register_user_routes(state);
   register_system_routes(state);
-  register_static_routes(state);
+  register_asset_routes(state, !state.desktop_ipc_client_js.empty());
 
 }
 
@@ -232,24 +233,32 @@ void register_all_routes(ServerState& state) {
 void bind_and_serve(ServerState& state, const ServerOptions& options,
                     int& bound_port,
                     std::chrono::steady_clock::time_point& t_startup) {
-  if (!state.server.bind_to_port(options.host, options.port)) {
-    throw AppError(
-        "port_in_use",
-        "无法监听 " + options.host + ":" + std::to_string(options.port) +
-            "（端口被占用）。请换端口：--port " +
-            std::to_string(options.port + 1) +
-            "，或查看占用：netstat -ano | findstr :" +
-            std::to_string(options.port));
+  if (options.port == 0) {
+    bound_port = state.server.bind_to_any_port(options.host);
+  } else {
+    bound_port = state.server.bind_to_port(options.host, options.port)
+                     ? options.port
+                     : -1;
+  }
+  if (bound_port < 0) {
+    const std::string port_text = std::to_string(options.port);
+    const std::string hint = options.port == 0
+                                 ? "请检查回环地址、权限和系统端口耗尽情况"
+                                 : "请换端口：--port " +
+                                       std::to_string(options.port + 1);
+    throw AppError("port_in_use",
+                   "无法监听 " + options.host + ":" + port_text +
+                       "。" + hint);
   }
   log_startup("bind", t_startup);
-  bound_port = options.port;
-  // 锁文件回写监听地址：第二个实例失败时能直接报出占用者在哪个地址上。
+  // 锁文件回写实际监听地址：端口 0 时不能把 0 写给第二个实例。
+  const std::string listen_address =
+      options.host + ":" + std::to_string(bound_port);
   state.instance_guard->set_owner_info(
       "PID " + std::to_string(process_id()) + "，启动于 " + now_text() +
-      "，监听 " + options.host + ":" + std::to_string(options.port));
-  // 心跳行同步监听地址，失败时第二个实例的报错能指出占用者。
-  set_heartbeat_listen(*state.db, state.instance_id,
-                       options.host + ":" + std::to_string(options.port));
+      "，监听 " + listen_address);
+  // 心跳行同步实际监听地址，失败时第二个实例的报错能指出占用者。
+  set_heartbeat_listen(*state.db, state.instance_id, listen_address);
   state.heartbeat_thread = std::thread([&state]() {
     while (!state.heartbeat_stop) {
       for (int i = 0; i < kHeartbeatIntervalSeconds; ++i) {

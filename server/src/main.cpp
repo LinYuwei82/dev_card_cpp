@@ -75,8 +75,9 @@ void print_usage() {
       << "  --listen IP            监听地址（默认自动选一块私有 IPv4）\n"
       << "  --port N               监听端口（默认 18080）\n"
       << "  --allow-any            允许 --listen 0.0.0.0（默认拒绝）\n"
-      << "  --data-dir PATH        数据目录（命令行 → 环境变量 → 配置文件 → 形态默认）\n"
-      << "  --config PATH          配置文件（默认 exe 同目录 devcard-server.json）\n"
+      << "  --data-dir PATH        数据目录（命令行 → DEVCARD2_DATA_DIR → 配置 → 形态默认）\n"
+      << "  --distribution ID      dev / nsis / green（显式标识安装与数据形态）\n"
+      << "  --config PATH          配置文件（默认 exe 同目录 devcard2-server.json）\n"
       << "  --web-dir PATH         开发态：静态页直读该目录（改完刷新即生效，无需重新构建）\n"
       << "  --set-password USER    重置本机账号密码后退出（密码从标准输入读取）\n"
       << "  --backup               立即备份后退出\n"
@@ -133,6 +134,8 @@ int main(int argc, char** argv) {
         cli.config = std::filesystem::path(next("--config"));
       } else if (arg == "--data-dir") {
         cli.data_dir = next("--data-dir");
+      } else if (arg == "--distribution") {
+        cli.distribution = next("--distribution");
       } else if (arg == "--web-dir") {
         web_dir = devcard::path_from_utf8(next("--web-dir"));
       } else if (arg == "--set-password") {
@@ -157,7 +160,8 @@ int main(int argc, char** argv) {
       return 0;
     }
 
-    const devcard::ServerConfig config = devcard::resolve_config(cli);
+    const devcard::ServerConfig config =
+        devcard::resolve_config(cli, server_mode);
 
     if (!set_password_user.empty()) {
       OpenedDatabase opened = open_database(config.data_dir);
@@ -258,11 +262,11 @@ int main(int argc, char** argv) {
       std::cout << "配置文件: " << devcard::path_to_utf8(config.config_file) << "（来源："
                 << config.config_source << "）\n";
     } else {
-      std::cout << "配置文件: (未使用，exe 同目录无 devcard-server.json)\n";
+      std::cout << "配置文件: (未使用，exe 同目录无 devcard2-server.json)\n";
     }
     std::cout << "数据目录: " << devcard::path_to_utf8(config.data_dir) << "（来源："
               << config.data_dir_source << "）\n"
-              << "安装形态: " << (devcard::is_installed_layout() ? "安装版" : "便携版")
+              << "安装形态: " << config.distribution
               << "\n"
               << "数据库:   " << devcard::path_to_utf8(config.data_dir / "devicedb.db") << "\n";
     if (!web_dir.empty()) {

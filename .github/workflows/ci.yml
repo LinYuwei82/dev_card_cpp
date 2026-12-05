@@ -29,18 +29,49 @@ jobs:
             python3 tools/release/$t.py
           done
 
+  frontend-lint:
+    name: 前端 lint / 类型 / 测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 安装依赖
+        run: npm ci
+      - name: 规模与复杂度规则
+        run: npm run lint
+      - name: 类型检查
+        run: npm run check
+      - name: 单元测试
+        run: npm test
+
+  code-size:
+    name: 代码规模检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 500 行门禁
+        run: python3 tools/verify/check_code_size.py
+      - name: 规模检查单元测试
+        run: python3 tools/verify/test_code_size.py
+
   windows-build:
     name: Windows 构建
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-
-      # 桌面壳依赖 WebView2 SDK（不入库），先按固定版本 + SHA256 取一次；
-      # 失败即失败，不降级跳过——否则「配置能过、壳编不了」会拖到发版才暴露。
-      - name: 取 WebView2 SDK
-        shell: pwsh
-        run: ./shell/win/fetch-webview2.ps1
 
       # Ninja 不自带工具链定位能力，先由 msvc-dev-cmd 注入 x64 MSVC 环境（cl/ninja 进 PATH）。
       - name: 配置 MSVC 环境
@@ -54,58 +85,64 @@ jobs:
       - name: 构建
         run: cmake --build build/windows --parallel
 
-      # 5 条：core / web_assets / no_opposans / embed_web / api_contract。
-      # Ninja 是单配置生成器，不再依赖 -C Release。
       - name: 测试
         run: ctest --test-dir build/windows --output-on-failure
 
-      # 产物与本地同一条路径：版本/内容自检不过就直接失败。
-      - name: 打绿色包
-        shell: pwsh
-        run: ./tools/package/package_windows.ps1 -SkipBuild -BuildDir build/windows -OutDir dist
+      # 2.0 的绿色包/NSIS 打包尚未接入本工作流：
+      # 旧 Inno 脚本和 web/fonts 路径已随 1.x 删除，不能继续在这里伪造发布物。
+      # 打包接入前，本任务只负责编译与 CTest。
 
-      # 安装包也走脚本：避免手写 digest/size。更新清单由 release-windows 工作流生成。
-      # windows-latest 通常自带 Inno Setup 6，找不到时用 choco 补装。
-      - name: 打安装包
-        shell: pwsh
+  cpp-tidy:
+    name: C++ 复杂度检查
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 选择 Xcode 26
         run: |
-          $iscc = @(
-            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
-            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
-          ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-          if (-not $iscc) {
-            choco install innosetup --no-progress -y
-            $iscc = @(
-              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-              "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
-              "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
-            ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-          }
-          if (-not $iscc) { Write-Error "找不到 Inno Setup 6（ISCC.exe）"; exit 1 }
+          for app in Xcode_26.3.app Xcode_26.2.app Xcode_26.1.app Xcode_26.0.app; do
+            if [ -d "/Applications/$app" ]; then
+              echo "DEVELOPER_DIR=/Applications/$app/Contents/Developer" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+          xcodebuild -version
 
-          $stage = Join-Path $env:RUNNER_TEMP "devcard-installer"
-          Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path (Join-Path $stage "fonts") | Out-Null
-          Copy-Item -LiteralPath "build/windows/shell/win/DevCard.exe" -Destination $stage
-          Copy-Item -LiteralPath "build/windows/server/devcard-server.exe" -Destination $stage
-          Copy-Item -LiteralPath "web/fonts/NotoSansSC-Regular.subset.ttf" -Destination (Join-Path $stage "fonts")
-          Copy-Item -LiteralPath "web/fonts/NotoSansSC-Bold.subset.ttf" -Destination (Join-Path $stage "fonts")
+      - name: 准备 clang-tidy
+        run: |
+          if ! command -v clang-tidy >/dev/null 2>&1; then
+            brew install llvm
+            echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          fi
 
-          & $iscc "/DSourceRoot=$stage" "packaging/windows/DevCard.iss"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: 配置（生成编译数据库）
+        run: cmake --preset macos-release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 
-      - name: 上传 Windows 产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: DevCard-windows
-          path: |
-            dist/*.zip
-            dist/*-setup.exe
-            build/windows/server/devcard-server.exe
-            build/windows/shell/win/DevCard.exe
-          if-no-files-found: error
-          retention-days: 14
+      - name: 生成字体清单
+        run: |
+          mkdir -p build/release/server/generated
+          cmake -DFONT_DIR=frontend/public/fonts \
+                -DOUTPUT=build/release/server/generated/font_manifest.h \
+                -P cmake/font_manifest.cmake
+
+      - name: 运行 clang-tidy（基线棘轮）
+        run: |
+          export PATH="$(brew --prefix llvm)/bin:$PATH"
+          files=$(git ls-files 'core/*.cpp' 'server/*.cpp' 'shell/fenestra/*.cpp' 'tests/*.cpp')
+          if [ -z "$files" ]; then
+            echo "没有 C++ 文件"
+            exit 0
+          fi
+          set +e
+          clang-tidy -p build/release --quiet $files > /tmp/tidy.log 2>&1
+          status=$?
+          set -e
+          if [ ! -s /tmp/tidy.log ]; then
+            echo "clang-tidy 无输出（退出码 $status），按失败处理"
+            exit 1
+          fi
+          python3 tools/verify/tidy_gate.py /tmp/tidy.log
 
   macos-build:
     name: macOS 构建
@@ -114,8 +151,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # macos-15 默认 Xcode 16.4 的 libc++ 不暴露 std::stop_token；
+      # 镜像内自带 Xcode 26.x，显式切换，避免依赖默认工具链。
+      - name: 选择 Xcode 26
+        run: |
+          for app in Xcode_26.3.app Xcode_26.2.app Xcode_26.1.app Xcode_26.0.app; do
+            if [ -d "/Applications/$app" ]; then
+              echo "DEVELOPER_DIR=/Applications/$app/Contents/Developer" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+          xcodebuild -version
+
       - name: 配置
-        run: cmake --preset macos-release
+        run: cmake --preset macos-release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 
       - name: 构建
         run: cmake --build build/release --parallel

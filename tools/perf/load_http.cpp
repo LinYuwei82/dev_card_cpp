@@ -38,9 +38,9 @@ static std::string seed_password(const fs::path& data_dir,
 int main(int argc, char** argv) {
   // 服务启动要求字体随包；压测直接指向仓库里的子集字体，避免依赖部署布局。
 #ifdef _WIN32
-  _putenv_s("DEVCARD_FONT_DIR", DEVCARD_WEB_FONTS_DIR);
+  _putenv_s("DEVCARD2_FONT_DIR", DEVCARD_WEB_FONTS_DIR);
 #else
-  setenv("DEVCARD_FONT_DIR", DEVCARD_WEB_FONTS_DIR, 1);
+  setenv("DEVCARD2_FONT_DIR", DEVCARD_WEB_FONTS_DIR, 1);
 #endif
   const int workers = argc > 1 ? std::atoi(argv[1]) : 16;
   const int seconds = argc > 2 ? std::atoi(argv[2]) : 5;

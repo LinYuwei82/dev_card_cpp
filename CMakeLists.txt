@@ -23,7 +23,7 @@ endif()
 # 仅新架构有效：关掉后只编 core/server，不生成桌面壳。
 # 默认 ON，构建行为与之前完全一致；留作将来 Win7/8 独立分支换壳的入口。
 # 注意：这不解决 Win7/8 的真正卡点（WebView2 Runtime 109、toolset 降级），见 docs §13。
-option(DEVCARD_BUILD_SHELL "构建桌面壳（macOS WKWebView / Windows WebView2）" ON)
+option(DEVCARD_BUILD_SHELL "构建 Fenestra 桌面壳（关闭时仅 server/测试）" ON)
 # 可选的构建号（发布 tag v<semver>+<seq> 的序号）。传入后编译期注入 DEVCARD_BUILD，
 # 客户端同版本重发时按 build 比较（远端 build 大于本地才提示更新）；不传则
 # compiled_build_number() 返回 0，客户端回退到当前「同版本不比 build」的逻辑。
@@ -63,14 +63,13 @@ if(APPLE)
     enable_language(OBJCXX)
 endif()
 enable_language(C)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_subdirectory(modules/win_encoding)
 add_subdirectory(core)
 add_subdirectory(server)
 if(DEVCARD_BUILD_SHELL)
-    if(APPLE)
-        add_subdirectory(shell)
-    elseif(WIN32)
-        add_subdirectory(shell/win)
+    if(APPLE OR WIN32)
+        add_subdirectory(shell/fenestra)
     endif()
 endif()
 enable_testing()
